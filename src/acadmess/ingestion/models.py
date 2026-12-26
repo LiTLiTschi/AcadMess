@@ -1,8 +1,12 @@
 """Intermediate data models produced by document parsers prior to DB persistence."""
 
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+# Called with (phase, done, total); total is 0 when the amount of work is unknown.
+ProgressCallback = Callable[[str, int, int], None]
 
 
 class ExtractedTable(BaseModel):

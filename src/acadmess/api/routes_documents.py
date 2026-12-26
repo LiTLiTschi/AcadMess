@@ -6,6 +6,7 @@ import tempfile
 import uuid
 import zipfile
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -17,6 +18,7 @@ from PIL import UnidentifiedImageError
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from acadmess.api.deletion import cancel_active_jobs, lock_documents_for_delete
 from acadmess.api.deps import PortalApiDep, PortalContext
 from acadmess.api.rate_limits import enforce_account_limit
 from acadmess.api.schemas import (
@@ -28,12 +30,15 @@ from acadmess.api.schemas import (
 )
 from acadmess.db.models import Document, IngestionJob, Page, Subject, VisualAsset
 from acadmess.ingestion.image_parser import IMAGE_EXTENSIONS
+from acadmess.ingestion.job_control import ACTIVE_JOB_STATUSES, describe_activity
 from acadmess.ingestion.pipeline import IngestionResult
 from acadmess.ingestion.worker import QueuedIngestionTask
 from acadmess.services.workspaces import QuotaExceededError
 from acadmess.storage.base import document_source_key
 
 router = APIRouter(prefix="/api", tags=["documents"])
+
+_INTERNAL_JOB_STATS = {"queued_task", "progress", "attempt", "worker_heartbeat_at"}
 
 ALLOWED_EXTENSIONS = {".pdf", ".pptx", ".docx", ".ipynb"} | IMAGE_EXTENSIONS
 
@@ -98,9 +103,22 @@ def _queue_ingestion(container, job: IngestionJob, task: QueuedIngestionTask) ->
     job.stats_json = {"queued_task": task.as_payload()}
 
 
-def _job_to_out(job: IngestionJob, doc: Document | None = None) -> IngestionJobOut:
+def _can_cancel_job(ctx: PortalContext, job: IngestionJob, doc: Document | None) -> bool:
+    return (
+        job.status in ACTIVE_JOB_STATUSES
+        and doc is not None
+        and ctx.can_edit_courses
+        and ctx.can_modify_document(doc)
+    )
+
+
+def _job_to_out(
+    ctx: PortalContext, job: IngestionJob, doc: Document | None = None
+) -> IngestionJobOut:
     public_stats = {
-        key: value for key, value in (job.stats_json or {}).items() if key != "queued_task"
+        key: value
+        for key, value in (job.stats_json or {}).items()
+        if key not in _INTERNAL_JOB_STATS
     }
     return IngestionJobOut(
         job_id=job.id,
@@ -116,6 +134,8 @@ def _job_to_out(job: IngestionJob, doc: Document | None = None) -> IngestionJobO
         total_pages=(doc.total_pages or 0) if doc is not None else 0,
         ingestion_status=doc.ingestion_status if doc is not None else job.status,
         title=doc.title if doc is not None else None,
+        can_cancel=_can_cancel_job(ctx, job, doc),
+        **describe_activity(job, datetime.now(UTC)),
     )
 
 
@@ -326,7 +346,7 @@ def _enqueue_upload_job(
             quota_reserved=reserved_workspace_id is not None,
         )
         _queue_ingestion(container, job, task)
-        job_out = _job_to_out(job, doc)
+        job_out = _job_to_out(ctx, job, doc)
 
     if container.settings.ingestion_mode == "inline":
         container.get_ingestion_worker().submit(task)
@@ -832,6 +852,11 @@ def delete_document(
 ) -> Response:
     storage = ctx.container.get_storage()
     with ctx.container.session_provider() as session:
+        _get_scoped_document(ctx, session, document_id, write=True)
+    cancel_active_jobs(ctx.container, [document_id])
+
+    with ctx.container.session_provider() as session:
+        lock_documents_for_delete(session, Document.id == document_id)
         doc = _get_scoped_document(
             ctx,
             session,
@@ -940,7 +965,7 @@ def reprocess_document(
                 force=True,
             )
             _queue_ingestion(container, job, task)
-            job_out = _job_to_out(job, doc)
+            job_out = _job_to_out(ctx, job, doc)
         else:
             source_bytes = storage.read_bytes(src_key)
 
@@ -1008,7 +1033,7 @@ def list_ingestion_jobs(
                     and jdoc.subject_id not in ctx.allowed_subject_ids
                 ):
                     continue
-            filtered.append(_job_to_out(j, jdoc))
+            filtered.append(_job_to_out(ctx, j, jdoc))
         return filtered
 
 
@@ -1032,7 +1057,39 @@ def get_ingestion_job(
         jdoc = getattr(job, "document", None)
         if jdoc is not None and (ctx.is_workspace_scoped or ctx.allowed_subject_ids is not None):
             ctx.assert_subject_access(getattr(jdoc, "subject", None), write=False)
-        return _job_to_out(job, jdoc)
+        return _job_to_out(ctx, job, jdoc)
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=IngestionJobOut)
+def cancel_ingestion_job(
+    job_id: uuid.UUID,
+    ctx: PortalApiDep,
+) -> IngestionJobOut:
+    """Cancel a queued or running job. A live run stops after its current step."""
+    with ctx.container.session_provider() as session:
+        job = session.scalar(select(IngestionJob).where(IngestionJob.id == job_id))
+        if job is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IngestionJob {job_id} not found.",
+            )
+        document_id = job.document_id
+        _get_scoped_document(ctx, session, document_id, write=True)
+
+    cancelled = ctx.container.get_ingestion_worker().cancel(job_id)
+    if cancelled is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"IngestionJob {job_id} not found.",
+        )
+    if cancelled.status != "cancelled":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This job has already finished ({cancelled.status}).",
+        )
+    with ctx.container.session_provider() as session:
+        doc = session.scalar(select(Document).where(Document.id == document_id))
+        return _job_to_out(ctx, cancelled, doc)
 
 
 @router.get("/pages/{page_id}/image")

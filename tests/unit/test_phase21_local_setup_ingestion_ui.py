@@ -1,7 +1,6 @@
 """Regression checks for local setup, OCR backend selection, and ingestion UI state."""
 
 import uuid
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -12,47 +11,7 @@ from acadmess.api.deps import ApiContainer
 from acadmess.api.ui.data import PortalSnapshot, doc_processing_label, is_doc_published
 from acadmess.api.ui.pages_portal import _render_materials_card
 from acadmess.config import Settings
-from acadmess.db.models import IngestionJob
 from acadmess.ingestion.pdf_parser import PdfParser
-from acadmess.ingestion.pipeline import IngestionService
-from acadmess.storage.local import LocalFilesystemStorage
-
-
-def test_ingestion_stage_updates_commit_independently(tmp_path) -> None:
-    job_id = uuid.uuid4()
-    saved_job = IngestionJob(id=job_id, status="queued", stage="queued")
-    committed_stages: list[str] = []
-
-    class ProgressSession:
-        def get(self, _model, requested_id):
-            return saved_job if requested_id == job_id else None
-
-    @contextmanager
-    def progress_session_provider():
-        yield ProgressSession()
-        committed_stages.append(saved_job.stage)
-
-    service = IngestionService(
-        storage=LocalFilesystemStorage(tmp_path / "storage"),
-        pptx_parser=object(),
-        pdf_parser=object(),
-        docx_parser=object(),
-        progress_session_provider=progress_session_provider,
-    )
-    job = IngestionJob(id=job_id, status="queued", stage="queued")
-    main_session = SimpleNamespace(new=set())
-
-    service._commit_job_stage(main_session, job, "parsing")
-    assert saved_job.status == "running"
-    assert saved_job.progress_pct == 25
-
-    service._commit_job_stage(main_session, job, "embedding")
-    assert saved_job.progress_pct == 75
-
-    service._commit_job_stage(main_session, job, "done")
-    assert saved_job.status == "completed"
-    assert saved_job.progress_pct == 100
-    assert committed_stages == ["parsing", "embedding", "done"]
 
 
 def test_material_badges_reflect_ingestion_lifecycle() -> None:
@@ -67,6 +26,7 @@ def test_material_badges_reflect_ingestion_lifecycle() -> None:
         "processing": "Processing",
         "running": "Processing",
         "failed": "Failed",
+        "cancelled": "Cancelled",
     }
 
     for state, label in states.items():

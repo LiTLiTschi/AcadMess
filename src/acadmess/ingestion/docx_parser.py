@@ -10,7 +10,12 @@ from acadmess.ingestion.formatting import (
     normalize_whitespace,
     table_to_markdown,
 )
-from acadmess.ingestion.models import ExtractedDocument, ExtractedPage, ExtractedTable
+from acadmess.ingestion.models import (
+    ExtractedDocument,
+    ExtractedPage,
+    ExtractedTable,
+    ProgressCallback,
+)
 from acadmess.ingestion.renderer import DocumentRenderer, RenderError
 
 DOCX_MIME_TYPE = (
@@ -30,6 +35,7 @@ class PdfBytesParser(Protocol):
         render_pages: bool = True,
         parse_images: bool = True,
         deep_extraction: bool = False,
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         """Parse PDF bytes into an ExtractedDocument."""
         ...
@@ -55,11 +61,14 @@ class DocxParser:
         strict_render: bool = False,
         parse_images: bool = True,
         deep_extraction: bool = False,
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         doc_title = title or file_path.stem
         render_warning: str | None = None
 
         if render_pages and parse_images and deep_extraction and self.renderer is not None:
+            if on_progress is not None:
+                on_progress("converting", 0, 0)
             try:
                 pdf_bytes = self.renderer.convert_to_pdf(file_path)
                 extracted = self.pdf_parser.parse_bytes(
@@ -69,6 +78,7 @@ class DocxParser:
                     render_pages=True,
                     parse_images=True,
                     deep_extraction=True,
+                    on_progress=on_progress,
                 )
                 extracted.metadata_json["parser"] = "libreoffice+pdf"
                 return extracted

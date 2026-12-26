@@ -18,6 +18,7 @@ from acadmess.ingestion.models import (
     ExtractedDocument,
     ExtractedPage,
     ExtractedTable,
+    ProgressCallback,
 )
 from acadmess.ingestion.renderer import DocumentRenderer, RenderError
 
@@ -90,6 +91,7 @@ class PptxParser:
         render_slides: bool = True,
         strict_render: bool = False,
         parse_images: bool = True,
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         prs = Presentation(str(file_path))
         if len(prs.slides) > self.max_pages:
@@ -100,8 +102,12 @@ class PptxParser:
         rendered_images: list[bytes] = []
         render_warning: str | None = None
         if render_slides and parse_images and self.renderer is not None:
+            if on_progress is not None:
+                on_progress("converting", 0, 0)
             try:
                 pdf_bytes = self.renderer.convert_to_pdf(file_path)
+                if on_progress is not None:
+                    on_progress("rendering", 0, 0)
                 rendered_images = self.renderer.render_pdf_pages(pdf_bytes)
             except RenderError as exc:
                 if strict_render:

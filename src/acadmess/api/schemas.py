@@ -75,6 +75,16 @@ class IngestionJobOut(BaseModel):
     progress_pct: int = Field(
         0, description="Estimated completion based on the current ingestion stage."
     )
+    phase: str | None = Field(None, description="Current step within the ingestion stage.")
+    progress_done: int = Field(0, description="Pages or passages finished in this phase.")
+    progress_total: int = Field(0, description="Pages or passages in this phase; 0 if unknown.")
+    attempt: int = 0
+    max_attempts: int = 0
+    elapsed_seconds: int | None = Field(None, description="Time spent waiting or running.")
+    idle_seconds: int | None = Field(None, description="Time since the last visible progress.")
+    eta_seconds: int | None = Field(None, description="Estimated time left in this phase.")
+    worker_lost: bool = Field(False, description="The worker stopped sending heartbeats.")
+    can_cancel: bool = False
     error_message: str | None = None
     stats_json: dict[str, Any] = Field(default_factory=dict)
     started_at: datetime | None = None

@@ -1,6 +1,8 @@
 """Embedding indexer for chunks, structured tables, and visual asset descriptions."""
 
+import time
 import uuid
+from collections.abc import Callable
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -8,6 +10,13 @@ from sqlalchemy.orm import Session
 
 from acadmess.db.models import Chunk, StructuredTable, Subject, VisualAsset
 from acadmess.providers.embeddings import EmbeddingProvider
+
+# Batches adapt to the machine so that progress stays visible and cancelling stays quick:
+# one passage can take milliseconds on a GPU and many seconds on a busy laptop CPU.
+_FIRST_BATCH_SIZE = 8
+_MAX_BATCH_SIZE = 128
+_FAST_BATCH_SECONDS = 3.0
+_SLOW_BATCH_SECONDS = 10.0
 
 
 class IndexStats(BaseModel):
@@ -44,9 +53,12 @@ class EmbeddingIndexer:
         document_id: uuid.UUID,
         *,
         force: bool = False,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> IndexStats:
         """Compute embeddings for all un-embedded rows of a single document."""
-        return self._embed_scope(session, document_id=document_id, force=force)
+        return self._embed_scope(
+            session, document_id=document_id, force=force, on_progress=on_progress
+        )
 
     def backfill(
         self,
@@ -73,6 +85,7 @@ class EmbeddingIndexer:
         subject_id: uuid.UUID | None = None,
         document_id: uuid.UUID | None = None,
         force: bool = False,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> IndexStats:
         chunk_stmt = select(Chunk)
         table_stmt = select(StructuredTable)
@@ -97,23 +110,12 @@ class EmbeddingIndexer:
         tables = list(session.scalars(table_stmt).all())
         assets = [a for a in session.scalars(asset_stmt).all() if _asset_embedding_text(a)]
 
-        if chunks:
-            vecs = self.embedding_provider.embed_documents([c.contextual_text for c in chunks])
-            for row, vec in zip(chunks, vecs, strict=True):
-                row.embedding = vec
-
-        if tables:
-            tbl_texts = [_table_embedding_text(t) or t.markdown_table for t in tables]
-            vecs = self.embedding_provider.embed_documents(tbl_texts)
-            for row, vec in zip(tables, vecs, strict=True):
-                row.embedding = vec
-
-        if assets:
-            vecs = self.embedding_provider.embed_documents(
-                [_asset_embedding_text(a) for a in assets]
-            )
-            for row, vec in zip(assets, vecs, strict=True):
-                row.embedding = vec
+        work: list[tuple[Chunk | StructuredTable | VisualAsset, str]] = [
+            *((c, c.contextual_text) for c in chunks),
+            *((t, _table_embedding_text(t) or t.markdown_table) for t in tables),
+            *((a, _asset_embedding_text(a)) for a in assets),
+        ]
+        self._embed_rows(work, on_progress)
 
         session.flush()
         return IndexStats(
@@ -121,3 +123,25 @@ class EmbeddingIndexer:
             tables_embedded=len(tables),
             assets_embedded=len(assets),
         )
+
+    def _embed_rows(
+        self,
+        work: list[tuple[Chunk | StructuredTable | VisualAsset, str]],
+        on_progress: Callable[[int, int], None] | None,
+    ) -> None:
+        batch_size = _FIRST_BATCH_SIZE
+        done = 0
+        while done < len(work):
+            batch = work[done : done + batch_size]
+            started = time.monotonic()
+            vectors = self.embedding_provider.embed_documents([text for _row, text in batch])
+            seconds = time.monotonic() - started
+            for (row, _text), vector in zip(batch, vectors, strict=True):
+                row.embedding = vector
+            done += len(batch)
+            if on_progress is not None:
+                on_progress(done, len(work))
+            if seconds < _FAST_BATCH_SECONDS:
+                batch_size = min(batch_size * 2, _MAX_BATCH_SIZE)
+            elif seconds > _SLOW_BATCH_SECONDS:
+                batch_size = max(batch_size // 2, 1)
