@@ -179,6 +179,15 @@ pub fn resolve_worker_count(ram_gb: f64) -> u32 {
     }
 }
 
+/// Worker count from the saved `ACADMESS_WORKERS_MODE`; `auto` (or unset) is sized by Docker RAM.
+fn effective_worker_count(data_dir: &Path, ram_gb: f64) -> u32 {
+    match read_env_value(data_dir, "ACADMESS_WORKERS_MODE").as_deref() {
+        Some("1") => 1,
+        Some("2") => 2,
+        _ => resolve_worker_count(ram_gb),
+    }
+}
+
 fn compose_base_args(data_dir: &Path) -> Vec<String> {
     let mut args = vec![
         "compose".to_string(),
@@ -221,7 +230,8 @@ fn run_compose(data_dir: &Path, extra_args: &[&str]) -> Result<String, String> {
         args.push((*a).to_string());
     }
     let ram_gb = get_docker_ram_gb();
-    let workers = resolve_worker_count(ram_gb).to_string();
+    // Process env overrides --env-file in Compose, so this must honor the saved mode.
+    let workers = effective_worker_count(data_dir, ram_gb).to_string();
 
     let out = new_command(&docker.to_string_lossy())
         .args(&args)
@@ -334,7 +344,7 @@ pub fn get_system_status(data_dir: &Path) -> SystemStatus {
     let info = docker_bin.as_deref().and_then(docker_info_snapshot);
     let docker_running = info.is_some();
     let ram_gb = info.as_ref().map(|(_, r)| *r).unwrap_or(0.0);
-    let workers = resolve_worker_count(ram_gb);
+    let workers = effective_worker_count(data_dir, ram_gb);
 
     let mut services = Vec::new();
     let mut app_ready = false;
@@ -641,11 +651,7 @@ pub fn get_desktop_settings(data_dir: &Path) -> DesktopSettings {
     let docker_running = info.is_some();
     let docker_ram_gb = info.as_ref().map(|(_, r)| *r).unwrap_or(0.0);
 
-    let effective_workers = match workers_mode.as_str() {
-        "1" => 1,
-        "2" => 2,
-        _ => resolve_worker_count(docker_ram_gb),
-    };
+    let effective_workers = effective_worker_count(data_dir, docker_ram_gb);
 
     let (deep_image_pulled, libreoffice_image_pulled) = if docker_running {
         if let Some(docker) = docker_bin.as_deref() {
@@ -741,11 +747,7 @@ pub fn set_workers_mode(data_dir: &Path, mode: &str) -> Result<DesktopSettings, 
         .and_then(docker_info_snapshot)
         .map(|(_, r)| r)
         .unwrap_or(0.0);
-    let workers = match mode {
-        "1" => 1,
-        "2" => 2,
-        _ => resolve_worker_count(docker_ram_gb),
-    };
+    let workers = effective_worker_count(data_dir, docker_ram_gb);
     set_env_value(
         data_dir,
         "ACADMESS_INGESTION_WORKERS",
@@ -826,5 +828,38 @@ pub fn reclaim_disk_space(data_dir: &Path) -> Result<String, String> {
         Ok("No unused optional images or dangling layers to remove.".to_string())
     } else {
         Ok(notes.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effective_worker_count_honors_saved_mode() {
+        let dir = std::env::temp_dir().join(format!("acadmess-workers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // (saved mode, Docker RAM in GB, expected workers)
+        let cases = [
+            (Some("1"), 16.0, 1),
+            (Some("2"), 4.0, 2),
+            (Some("auto"), 8.0, 2),
+            (Some("auto"), 4.0, 1),
+            (None, 16.0, 2),
+            (None, 4.0, 1),
+        ];
+        let results: Vec<u32> = cases
+            .iter()
+            .map(|(mode, ram_gb, _)| {
+                set_env_value(&dir, "ACADMESS_WORKERS_MODE", *mode).unwrap();
+                effective_worker_count(&dir, *ram_gb)
+            })
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for ((mode, ram_gb, expected), actual) in cases.iter().zip(results) {
+            assert_eq!(actual, *expected, "mode {mode:?} with {ram_gb} GB");
+        }
     }
 }
