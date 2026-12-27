@@ -16,6 +16,9 @@
   "bundle": {
     "active": true,
     "targets": ["dmg", "nsis"],
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"

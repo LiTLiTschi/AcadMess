@@ -532,7 +532,7 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
             <a class="lp-button lp-button-quiet" id="dl-btn-mac-intel" href="{mac_intel_url}" {_dl_attrs(mac_intel_url)}>Intel Mac (.dmg)</a>
           </div>
           <p class="lp-download-tip">
-            <strong>First launch:</strong> Open once, then allow in <strong>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</strong>.
+            <strong>First launch:</strong> No paid Apple license yet &mdash; <button type="button" class="lp-inline-link" data-open-dl-guide="mac">see why &amp; 1-line fix command</button>.
           </p>
         </article>
         <article class="lp-download-card" id="dl-card-win" data-reveal="from-right">
@@ -545,7 +545,7 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
             <a class="lp-button" id="dl-btn-win" href="{win_url}" {_dl_attrs(win_url)}>Download for Windows{icon_arrow_right()}</a>
           </div>
           <p class="lp-download-tip">
-            <strong>First launch:</strong> Click <strong>More info &rarr; Run anyway</strong> if Windows SmartScreen appears.
+            <strong>First launch:</strong> Click <strong>More info &rarr; Run anyway</strong> if SmartScreen appears &middot; <button type="button" class="lp-inline-link" data-open-dl-guide="win">steps</button>.
           </p>
         </article>
       </div>
@@ -557,8 +557,8 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
         <div class="lp-download-alt-actions">
           <a class="lp-button lp-button-quiet" id="dl-btn-cli" href="{cli_url}" {_dl_attrs(cli_url)}>Download ZIP</a>
           <div class="lp-clone-box">
-            <code id="lp-clone-cmd">git clone {GITHUB_REPO}.git</code>
-            <button type="button" class="lp-copy-btn" id="lp-copy-clone">Copy</button>
+            <code id="lp-clone-cmd">git clone {GITHUB_REPO}.git &amp;&amp; cd AcadMess &amp;&amp; ./start.sh up</code>
+            <button type="button" class="lp-copy-btn" id="lp-copy-clone" data-copy-target="lp-clone-cmd">Copy</button>
           </div>
         </div>
       </div>
@@ -567,7 +567,85 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
         <span id="dl-release-meta">{version_html}<a href="{rel_page}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Release notes</a> &middot; <a href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">All Releases</a></span>
       </div>
     </div>
-  </section>"""
+  </section>
+  <div class="lp-dl-modal" id="lp-dl-modal" role="dialog" aria-modal="true" aria-labelledby="lp-dl-modal-title" hidden>
+    <div class="lp-dl-modal-panel">
+      <div class="lp-dl-modal-head">
+        <div>
+          <span class="lp-dl-modal-badge">Download started &middot; First-launch guide</span>
+          <h3 id="lp-dl-modal-title">How to open AcadMess on first launch</h3>
+          <p class="lp-dl-modal-sub">Your download is starting. Follow these quick steps once to open it or run it from source.</p>
+        </div>
+        <button type="button" class="lp-dl-modal-close" id="lp-dl-modal-close" aria-label="Close guide">&times;</button>
+      </div>
+      <div class="lp-dl-tabs" role="tablist" aria-label="Operating system">
+        <button type="button" class="lp-dl-tab is-active" role="tab" aria-selected="true" data-dl-tab="mac">macOS</button>
+        <button type="button" class="lp-dl-tab" role="tab" aria-selected="false" data-dl-tab="win">Windows</button>
+      </div>
+      <div class="lp-dl-pane is-active" data-dl-pane="mac">
+        <div class="lp-dl-why">
+          <strong>Why macOS shows &ldquo;damaged and can&rsquo;t be opened&rdquo;:</strong> AcadMess is free and open source, and isn&rsquo;t signed with a paid Apple Developer license ($99/year) or notarized yet. Because of that, macOS blocks browser downloads until you clear the quarantine tag and apply a free local signature.
+        </div>
+        <div class="lp-dl-option">
+          <div class="lp-dl-option-title">Option 1: Open the downloaded app <span class="lp-dl-option-tag">Recommended</span></div>
+          <ol class="lp-dl-steps">
+            <li>Open the downloaded <code>.dmg</code> and drag <strong>AcadMess</strong> into <strong>Applications</strong>.</li>
+            <li>Open <strong>Terminal</strong> (<code>&#8984; + Space</code>, type <code>Terminal</code>) and run:</li>
+          </ol>
+          <div class="lp-dl-cmd">
+            <code id="lp-cmd-mac-fix">xattr -cr /Applications/AcadMess.app &amp;&amp; codesign --force --deep --sign - /Applications/AcadMess.app &amp;&amp; open /Applications/AcadMess.app</code>
+            <button type="button" class="lp-copy-btn" data-copy-target="lp-cmd-mac-fix">Copy</button>
+          </div>
+          <p class="lp-dl-note">You only run this once. After that, AcadMess opens normally by double-clicking.</p>
+        </div>
+        <div class="lp-dl-option">
+          <div class="lp-dl-option-title">Option 2: Run from source with Docker <span class="lp-dl-option-tag">No .dmg needed</span></div>
+          <div class="lp-dl-cmd">
+            <code id="lp-cmd-mac-src">git clone {GITHUB_REPO}.git &amp;&amp; cd AcadMess &amp;&amp; ./start.sh up</code>
+            <button type="button" class="lp-copy-btn" data-copy-target="lp-cmd-mac-src">Copy</button>
+          </div>
+          <details class="lp-dl-build">
+            <summary>Want to build the desktop app yourself?</summary>
+            <div class="lp-dl-cmd">
+              <code id="lp-cmd-mac-build">git clone {GITHUB_REPO}.git &amp;&amp; cd AcadMess/desktop &amp;&amp; npm ci &amp;&amp; npx tauri build</code>
+              <button type="button" class="lp-copy-btn" data-copy-target="lp-cmd-mac-build">Copy</button>
+            </div>
+            <p class="lp-dl-note">Requires Node.js 22+, Rust, and Xcode Command Line Tools. Produces a local <code>.dmg</code> inside <code>desktop/src-tauri/target/release/bundle/dmg/</code>.</p>
+          </details>
+        </div>
+      </div>
+      <div class="lp-dl-pane" data-dl-pane="win">
+        <div class="lp-dl-why">
+          <strong>Why Windows SmartScreen may warn you:</strong> AcadMess is free and open source, and isn&rsquo;t signed with a paid Windows code-signing certificate yet. Windows may show &ldquo;Windows protected your PC&rdquo; on first launch.
+        </div>
+        <div class="lp-dl-option">
+          <div class="lp-dl-option-title">Option 1: Run the downloaded installer <span class="lp-dl-option-tag">Recommended</span></div>
+          <ol class="lp-dl-steps">
+            <li>Open the downloaded <code>AcadMess-...-setup.exe</code> installer.</li>
+            <li>If SmartScreen appears, click <strong>More info</strong> &rarr; <strong>Run anyway</strong>.</li>
+          </ol>
+        </div>
+        <div class="lp-dl-option">
+          <div class="lp-dl-option-title">Option 2: Run from source with Docker <span class="lp-dl-option-tag">No installer needed</span></div>
+          <div class="lp-dl-cmd">
+            <code id="lp-cmd-win-src">git clone {GITHUB_REPO}.git &amp;&amp; cd AcadMess &amp;&amp; start.cmd up</code>
+            <button type="button" class="lp-copy-btn" data-copy-target="lp-cmd-win-src">Copy</button>
+          </div>
+          <details class="lp-dl-build">
+            <summary>Want to build the desktop app yourself?</summary>
+            <div class="lp-dl-cmd">
+              <code id="lp-cmd-win-build">git clone {GITHUB_REPO}.git &amp;&amp; cd AcadMess/desktop &amp;&amp; npm ci &amp;&amp; npx tauri build</code>
+              <button type="button" class="lp-copy-btn" data-copy-target="lp-cmd-win-build">Copy</button>
+            </div>
+            <p class="lp-dl-note">Requires Node.js 22+, Rust, and Microsoft C++ Build Tools. Produces a local <code>.exe</code> inside <code>desktop/src-tauri/target/release/bundle/nsis/</code>.</p>
+          </details>
+        </div>
+      </div>
+      <div class="lp-dl-modal-foot">
+        <button type="button" class="lp-button lp-button-quiet" id="lp-dl-modal-done">Got it</button>
+      </div>
+    </div>
+  </div>"""
 
 
 def _render_final_cta(_is_authenticated: bool = False, *, public_site: bool = False) -> str:
@@ -918,18 +996,77 @@ _LANDING_SCRIPT = r"""
       })
       .catch(() => {});
   }
-  const copyCloneBtn = document.getElementById('lp-copy-clone');
-  const cloneCmdEl = document.getElementById('lp-clone-cmd');
-  if (copyCloneBtn && cloneCmdEl) {
-    copyCloneBtn.addEventListener('click', () => {
-      const txt = cloneCmdEl.textContent || '';
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(() => {
-          const prev = copyCloneBtn.textContent;
-          copyCloneBtn.textContent = 'Copied!';
-          window.setTimeout(() => { copyCloneBtn.textContent = prev; }, 1600);
-        }).catch(() => {});
-      }
+  const copyTextToClipboard = (txt, btn) => {
+    const flash = () => {
+      const prev = btn.textContent;
+      btn.textContent = 'Copied!';
+      window.setTimeout(() => { btn.textContent = prev; }, 1600);
+    };
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); flash(); } catch (_) {}
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(flash).catch(fallback);
+    } else {
+      fallback();
+    }
+  };
+  document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-copy-target');
+      const target = id ? document.getElementById(id) : null;
+      if (target) copyTextToClipboard(target.textContent || '', btn);
+    });
+  });
+
+  const dlModal = document.getElementById('lp-dl-modal');
+  if (dlModal) {
+    const modalTabs = Array.from(dlModal.querySelectorAll('[data-dl-tab]'));
+    const modalPanes = Array.from(dlModal.querySelectorAll('[data-dl-pane]'));
+    const setGuideTab = (tab) => {
+      modalTabs.forEach((b) => {
+        const active = b.getAttribute('data-dl-tab') === tab;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      modalPanes.forEach((p) => {
+        p.classList.toggle('is-active', p.getAttribute('data-dl-pane') === tab);
+      });
+    };
+    const openGuide = (tab) => {
+      setGuideTab(tab === 'win' ? 'win' : 'mac');
+      dlModal.hidden = false;
+      window.requestAnimationFrame(() => dlModal.classList.add('is-open'));
+    };
+    const closeGuide = () => {
+      dlModal.classList.remove('is-open');
+      window.setTimeout(() => { if (!dlModal.classList.contains('is-open')) dlModal.hidden = true; }, 190);
+    };
+    modalTabs.forEach((b) => b.addEventListener('click', () => setGuideTab(b.getAttribute('data-dl-tab') || 'mac')));
+    document.querySelectorAll('[data-open-dl-guide]').forEach((btn) => {
+      btn.addEventListener('click', () => openGuide(btn.getAttribute('data-open-dl-guide') || 'mac'));
+    });
+    ['dl-btn-mac-arm', 'dl-btn-mac-intel'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', () => openGuide('mac'));
+    });
+    const winDlBtn = document.getElementById('dl-btn-win');
+    if (winDlBtn) winDlBtn.addEventListener('click', () => openGuide('win'));
+    const closeBtn = document.getElementById('lp-dl-modal-close');
+    const doneBtn = document.getElementById('lp-dl-modal-done');
+    if (closeBtn) closeBtn.addEventListener('click', closeGuide);
+    if (doneBtn) doneBtn.addEventListener('click', closeGuide);
+    dlModal.addEventListener('click', (ev) => { if (ev.target === dlModal) closeGuide(); });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && dlModal.classList.contains('is-open')) closeGuide();
     });
   }
 })();
