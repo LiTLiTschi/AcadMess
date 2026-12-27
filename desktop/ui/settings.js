@@ -1,7 +1,10 @@
 const { invoke } = window.__TAURI__.core;
+const { openUrl } = window.__TAURI__.opener;
+const Errors = window.AcadMessErrors;
 
 const alertEl = document.getElementById('settings-alert');
-const ramBadge = document.getElementById('settings-ram-badge');
+const optWarnBanner = document.getElementById('optional-warning-banner');
+const optWarnText = document.getElementById('optional-warning-text');
 const toggleDeep = document.getElementById('toggle-deep');
 const toggleRender = document.getElementById('toggle-render');
 const toggleReranker = document.getElementById('toggle-reranker');
@@ -21,6 +24,10 @@ function fmtRam(gb) {
   return `${num.toFixed(2)} GB`;
 }
 
+function showError(err, onRetry) {
+  Errors.render(alertEl, err, { invoke, openUrl, onRetry });
+}
+
 function setAlert(kind, msg) {
   alertEl.replaceChildren();
   if (!msg) return;
@@ -30,6 +37,37 @@ function setAlert(kind, msg) {
   alertEl.appendChild(d);
 }
 
+const btnEngineToggle = document.getElementById('btn-engine-toggle');
+let engineRunning = false;
+
+function updateEngineButton(running) {
+  engineRunning = Boolean(running);
+  if (!btnEngineToggle) return;
+  btnEngineToggle.disabled = false;
+  if (engineRunning) {
+    btnEngineToggle.textContent = 'Stop Engine';
+    btnEngineToggle.className = 'btn btn-danger btn-sm';
+    btnEngineToggle.title = 'Stop the local server (disconnects ChatGPT & Claude until started again)';
+  } else {
+    btnEngineToggle.textContent = 'Start Engine';
+    btnEngineToggle.className = 'btn btn-primary btn-sm';
+    btnEngineToggle.title = 'Start the local server so ChatGPT & Claude can connect';
+  }
+}
+
+async function refreshEngineState() {
+  try {
+    const fast = await invoke('is_engine_running');
+    updateEngineButton(Boolean(fast));
+  } catch (_) {}
+  try {
+    const st = await invoke('get_status');
+    const appSvc = (st.services || []).find((x) => x.container === 'acadmess-local-app');
+    const isLive = Boolean(st.app_ready || (appSvc && appSvc.status === 'running'));
+    updateEngineButton(isLive);
+  } catch (_) {}
+}
+
 function setBusy(busy) {
   toggleDeep.disabled = busy;
   toggleRender.disabled = busy;
@@ -37,6 +75,7 @@ function setBusy(busy) {
   selectWorkers.disabled = busy;
   btnReclaim.disabled = busy;
   btnRestartNow.disabled = busy;
+  if (btnEngineToggle) btnEngineToggle.disabled = busy;
 }
 
 function showRestartBanner() {
@@ -57,9 +96,6 @@ function updatePill(el, enabled, downloaded) {
 }
 
 function applySettings(s) {
-  const ram = fmtRam(s.docker_ram_gb);
-  ramBadge.textContent = s.docker_running && ram ? ram : s.docker_running ? 'Running' : 'Stopped';
-
   toggleDeep.checked = Boolean(s.deep_extraction);
   toggleRender.checked = Boolean(s.slide_rendering);
   toggleReranker.checked = Boolean(s.reranker_enabled);
@@ -74,6 +110,14 @@ function applySettings(s) {
       ? 'Processing up to 2 files at once.'
       : 'Processing 1 file at a time (light on memory).';
   dataDirText.textContent = s.data_dir;
+  if (optWarnBanner && optWarnText) {
+    if (s.optional_warning) {
+      optWarnText.textContent = s.optional_warning;
+      optWarnBanner.style.display = 'flex';
+    } else {
+      optWarnBanner.style.display = 'none';
+    }
+  }
 }
 
 async function loadSettings() {
@@ -81,7 +125,7 @@ async function loadSettings() {
     const s = await invoke('get_settings');
     applySettings(s);
   } catch (e) {
-    setAlert('err', String(e));
+    showError(e, loadSettings);
   }
 }
 
@@ -94,7 +138,7 @@ async function handleToggle(command, enabled, label) {
     setAlert('', '');
     showRestartBanner();
   } catch (e) {
-    setAlert('err', String(e));
+    showError(e);
     await loadSettings();
   } finally {
     setBusy(false);
@@ -120,7 +164,7 @@ selectWorkers.addEventListener('change', async (e) => {
     setAlert('', '');
     showRestartBanner();
   } catch (err) {
-    setAlert('err', String(err));
+    showError(err);
     await loadSettings();
   } finally {
     setBusy(false);
@@ -136,14 +180,14 @@ btnRestartNow.addEventListener('click', async () => {
     setAlert('ok', 'All set! Your changes are now active.');
     await invoke('open_web_app');
   } catch (err) {
-    setAlert('err', String(err));
+    showError(err);
   } finally {
     setBusy(false);
   }
 });
 
 document.getElementById('btn-open-folder').addEventListener('click', () => {
-  invoke('open_app_data_folder').catch((e) => setAlert('err', String(e)));
+  invoke('open_app_data_folder').catch((e) => showError(e));
 });
 
 btnReclaim.addEventListener('click', async () => {
@@ -154,7 +198,7 @@ btnReclaim.addEventListener('click', async () => {
     setAlert('ok', msg);
     await loadSettings();
   } catch (e) {
-    setAlert('err', String(e));
+    showError(e);
   } finally {
     setBusy(false);
   }
@@ -164,4 +208,78 @@ document.getElementById('btn-open-ctrl').addEventListener('click', () => {
   invoke('open_control_window').catch(() => {});
 });
 
+btnEngineToggle?.addEventListener('click', async () => {
+  setBusy(true);
+  if (engineRunning) {
+    setAlert('warn', 'Stopping AcadMess engine...');
+    try {
+      await invoke('stop_services');
+      updateEngineButton(false);
+      setAlert('ok', 'Engine stopped. Your data is safely preserved.');
+      await loadSettings();
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  } else {
+    setAlert('warn', 'Starting AcadMess engine...');
+    try {
+      await invoke('start_services');
+      restartBanner.style.display = 'none';
+      updateEngineButton(true);
+      setAlert('ok', 'Engine is live — ChatGPT & Claude can now connect.');
+      await loadSettings();
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+});
+
+const btnRepair = document.getElementById('btn-repair-images');
+btnRepair?.addEventListener('click', async () => {
+  setBusy(true);
+  btnRepair.disabled = true;
+  setAlert('warn', 'Updating Docker images and restarting AcadMess (your data is kept)...');
+  try {
+    const msg = await invoke('repair_images');
+    setAlert('ok', msg);
+    await loadSettings();
+  } catch (e) {
+    showError(e);
+  } finally {
+    setBusy(false);
+    btnRepair.disabled = false;
+  }
+});
+
+document.getElementById('btn-open-security')?.addEventListener('click', () => {
+  invoke('open_security_settings').catch((e) => showError(e));
+});
+
+document.getElementById('btn-open-docker')?.addEventListener('click', () => {
+  invoke('open_docker_settings').catch((e) => showError(e));
+});
+
+document.getElementById('btn-open-logs')?.addEventListener('click', () => {
+  invoke('open_logs_folder').catch((e) => showError(e));
+});
+
+document.getElementById('btn-dismiss-opt-warn')?.addEventListener('click', async () => {
+  await invoke('dismiss_optional_warning').catch(() => {});
+  if (optWarnBanner) optWarnBanner.style.display = 'none';
+});
+
+document.getElementById('btn-rerun-setup')?.addEventListener('click', async () => {
+  try {
+    await invoke('reset_setup_wizard');
+    await invoke('open_launcher_window');
+  } catch (e) {
+    showError(e);
+  }
+});
+
 loadSettings();
+refreshEngineState();

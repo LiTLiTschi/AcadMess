@@ -539,8 +539,10 @@ class IngestionService:
             if current_doc is not None:
                 current_doc.ingestion_status = "failed"
             if current_job is not None:
+                from acadmess.api.errors import humanize_ingestion_error
+
                 current_job.status = "failed"
-                current_job.error_message = str(exc)
+                current_job.error_message = humanize_ingestion_error(exc)
                 current_job.finished_at = datetime.now(UTC)
             if current_doc is not None or current_job is not None:
                 try:

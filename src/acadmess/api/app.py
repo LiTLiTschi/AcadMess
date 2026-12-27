@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from acadmess.api.auth import BearerAuthMiddleware
 from acadmess.api.deps import ApiContainer
+from acadmess.api.errors import register_exception_handlers
 from acadmess.api.inspector_ui import router as ui_router
 from acadmess.api.resource_middleware import (
     SensitiveRequestRateLimitMiddleware,
@@ -253,6 +254,7 @@ def create_app(
     app.include_router(documents_router)
     app.include_router(quick_router)
     app.include_router(ui_router)
+    register_exception_handlers(app)
 
     @app.middleware("http")
     async def security_headers(request, call_next):

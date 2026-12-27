@@ -1,6 +1,7 @@
 mod commands;
 mod docker;
 mod env;
+mod errors;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -48,18 +49,24 @@ fn open_url_in_os_browser(app: &AppHandle, url: &str) {
     });
 }
 
-fn open_or_focus_control(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("control") {
-        let _ = win.show();
-        let _ = win.set_focus();
-        return;
+pub(crate) fn allow_or_open_external(app: &AppHandle, url: &tauri::Url) -> bool {
+    let scheme = url.scheme();
+    if scheme == "http" || scheme == "https" {
+        let host = url.host_str().unwrap_or("");
+        if host != "localhost" && host != "127.0.0.1" && host != "tauri.localhost" {
+            open_url_in_os_browser(app, url.as_str());
+            return false;
+        }
+        if url.path() == "/ui/settings" {
+            let _ = commands::open_settings_window(app.clone());
+            return false;
+        }
     }
-    let _ = tauri::WebviewWindowBuilder::new(app, "control", WebviewUrl::App("control.html".into()))
-        .title("AcadMess Controls & Logs")
-        .inner_size(760.0, 560.0)
-        .min_inner_size(600.0, 440.0)
-        .center()
-        .build();
+    true
+}
+
+fn open_or_focus_control(app: &AppHandle) {
+    let _ = commands::open_control_window(app.clone());
 }
 
 fn shutdown_containers_and_exit(app: &AppHandle) {
@@ -82,7 +89,12 @@ pub fn run() {
                 .and_then(|_| env::ensure_env_local(&data_dir).map(|_| ()))
             {
                 let _ = std::fs::create_dir_all(data_dir.join("logs"));
-                let _ = std::fs::write(data_dir.join("logs/startup_error.log"), &err);
+                let friendly = errors::classify_error(&err);
+                errors::log_desktop_error(&data_dir, "startup", &err);
+                let _ = std::fs::write(
+                    data_dir.join("logs/startup_error.log"),
+                    format!("{}\n{}\n\nDetails:\n{}\n", friendly.title, friendly.hint, err),
+                );
                 return Err(Box::new(std::io::Error::other(err)));
             }
 
@@ -108,31 +120,13 @@ pub fn run() {
                     }, true);
                     "#,
                 )
-                .on_navigation(move |url| {
-                    let scheme = url.scheme();
-                    if scheme == "http" || scheme == "https" {
-                        let host = url.host_str().unwrap_or("");
-                        if host != "localhost" && host != "127.0.0.1" && host != "tauri.localhost" {
-                            open_url_in_os_browser(&main_handle, url.as_str());
-                            return false;
-                        }
-                        if url.path() == "/ui/settings" {
-                            let _ = commands::open_settings_window(main_handle.clone());
-                            return false;
-                        }
-                    }
-                    true
-                })
+                .on_navigation(move |url| allow_or_open_external(&main_handle, url))
                 .on_new_window(move |url, _features| {
-                    let scheme = url.scheme();
-                    if scheme == "http" || scheme == "https" {
-                        let host = url.host_str().unwrap_or("");
-                        if host != "localhost" && host != "127.0.0.1" && host != "tauri.localhost" {
-                            open_url_in_os_browser(&main_handle_nw, url.as_str());
-                            return tauri::webview::NewWindowResponse::Deny;
-                        }
+                    if allow_or_open_external(&main_handle_nw, &url) {
+                        tauri::webview::NewWindowResponse::Allow
+                    } else {
+                        tauri::webview::NewWindowResponse::Deny
                     }
-                    tauri::webview::NewWindowResponse::Allow
                 })
                 .build()?;
 
@@ -242,6 +236,15 @@ pub fn run() {
             commands::update_workers_mode,
             commands::open_app_data_folder,
             commands::reclaim_space,
+            commands::repair_images,
+            commands::open_logs_folder,
+            commands::open_security_settings,
+            commands::open_docker_settings,
+            commands::is_engine_running,
+            commands::complete_initial_setup,
+            commands::reset_setup_wizard,
+            commands::dismiss_optional_warning,
+            commands::open_launcher_window,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AcadMess Desktop");

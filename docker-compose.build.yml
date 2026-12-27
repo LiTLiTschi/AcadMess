@@ -1,0 +1,14 @@
+# Optional developer override for building AcadMess images from local source.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.build.yml build
+services:
+  libreoffice:
+    build:
+      context: ./docker/libreoffice
+
+  acadmess:
+    build:
+      context: .
+
+  acadmess-worker:
+    build:
+      context: .

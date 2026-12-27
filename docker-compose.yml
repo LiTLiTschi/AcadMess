@@ -23,8 +23,7 @@ services:
 
   libreoffice:
     image: ${ACADMESS_LIBREOFFICE_IMAGE:-vi5ha1/acadmess-libreoffice:latest}
-    build:
-      context: ./docker/libreoffice
+    pull_policy: missing
     container_name: acadmess-local-libreoffice
     profiles: [render]
     restart: unless-stopped
@@ -46,8 +45,7 @@ services:
 
   acadmess:
     image: ${ACADMESS_IMAGE:-vi5ha1/acadmess:latest}
-    build:
-      context: .
+    pull_policy: missing
     container_name: acadmess-local-app
     profiles: []
     restart: unless-stopped
@@ -96,8 +94,8 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
       interval: 10s
       timeout: 3s
-      retries: 10
-      start_period: 40s
+      retries: 12
+      start_period: 90s
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -107,8 +105,7 @@ services:
 
   acadmess-worker:
     image: ${ACADMESS_WORKER_IMAGE:-${ACADMESS_IMAGE:-vi5ha1/acadmess:latest}}
-    build:
-      context: .
+    pull_policy: missing
     container_name: acadmess-local-worker
     profiles: []
     restart: unless-stopped

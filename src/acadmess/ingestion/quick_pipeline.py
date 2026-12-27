@@ -178,8 +178,10 @@ class QuickIngestionService:
             session.rollback()
             existing = session.get(QuickDocument, qdoc_id)
             if existing is not None:
+                from acadmess.api.errors import humanize_ingestion_error
+
                 existing.ingestion_status = "failed"
-                existing.error_message = str(exc)
+                existing.error_message = humanize_ingestion_error(exc)
                 session.flush()
             raise
 

@@ -1,4 +1,6 @@
 const { invoke } = window.__TAURI__.core;
+const { openUrl } = window.__TAURI__.opener;
+const Errors = window.AcadMessErrors;
 
 document.getElementById('btn-open-settings')?.addEventListener('click', () => {
   invoke('open_settings_window').catch(() => {});
@@ -7,7 +9,6 @@ document.getElementById('btn-open-settings')?.addEventListener('click', () => {
 let activeService = 'all';
 const ctrlAlert = document.getElementById('ctrl-alert');
 const svcList = document.getElementById('ctrl-svc-list');
-const ramBadge = document.getElementById('ram-badge');
 const tunnelStatus = document.getElementById('tunnel-status');
 const logBox = document.getElementById('log-box');
 
@@ -23,10 +24,6 @@ function setAlert(kind, msg) {
 async function refreshStatus() {
   try {
     const st = await invoke('get_status');
-    ramBadge.textContent = st.docker_running
-      ? `${Number(st.docker_ram_gb).toFixed(2)} GB`
-      : 'Stopped';
-
     svcList.replaceChildren();
     for (const s of st.services || []) {
       const row = document.createElement('div');
@@ -52,7 +49,7 @@ async function refreshStatus() {
       tunnelStatus.textContent = 'No public tunnel active (localhost only).';
     }
   } catch (e) {
-    setAlert('err', String(e));
+    Errors.render(ctrlAlert, e, { invoke, openUrl, onRetry: refreshStatus });
   }
 }
 
@@ -62,7 +59,8 @@ async function refreshLogs() {
     logBox.textContent = text || '(no logs yet)';
     logBox.scrollTop = logBox.scrollHeight;
   } catch (e) {
-    logBox.textContent = `Could not load logs: ${e}`;
+    const info = Errors.normalize(e);
+    logBox.textContent = `${info.title}: ${info.message}`;
   }
 }
 
@@ -75,22 +73,12 @@ async function runAction(btn, fn, label) {
     await refreshStatus();
     await refreshLogs();
   } catch (e) {
-    setAlert('err', String(e));
+    Errors.render(ctrlAlert, e, { invoke, openUrl });
   } finally {
     btn.disabled = false;
   }
 }
 
-document.getElementById('btn-open-web').addEventListener('click', () => invoke('open_web_app'));
-document.getElementById('btn-start').addEventListener('click', (e) =>
-  runAction(e.target, () => invoke('start_services'), 'Starting services')
-);
-document.getElementById('btn-restart').addEventListener('click', (e) =>
-  runAction(e.target, () => invoke('restart_services'), 'Restarting services')
-);
-document.getElementById('btn-stop').addEventListener('click', (e) =>
-  runAction(e.target, () => invoke('stop_services'), 'Stopping services')
-);
 document.getElementById('btn-cf-start').addEventListener('click', (e) =>
   runAction(e.target, () => invoke('enable_cloudflare_tunnel'), 'Starting Cloudflare tunnel')
 );

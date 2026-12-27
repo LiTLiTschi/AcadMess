@@ -141,9 +141,14 @@ def quick_upload_page(
     </div>
 
     <div style="margin-top:14px;">
-      <label class="form-label" for="quick-title-input">Document Name (auto-filled from filename, editable)</label>
-      <input class="form-input" id="quick-title-input" name="title" type="text"
-        placeholder="Select a file to auto-fill its name..." required />
+      <label class="form-label" for="quick-title-input">Document Name</label>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:nowrap;">
+        <input class="form-input" id="quick-title-input" name="title" type="text"
+          style="flex:1;min-width:0;"
+          placeholder="Select a file to auto-fill its name..." required />
+        <button type="submit" class="btn btn-primary" id="quick-submit-btn" style="flex-shrink:0;white-space:nowrap;">Upload &amp; Process</button>
+        <button type="button" class="btn btn-outline btn-quiet-danger" id="quick-cancel-btn" style="display:none;flex-shrink:0;white-space:nowrap;" onclick="cancelQuickUpload()">Cancel Upload</button>
+      </div>
     </div>
 
     <div class="upload-options-row">
@@ -153,7 +158,7 @@ def quick_upload_page(
         <span class="opt-pill-tip">Make this document readable by connected AI assistants right away.</span>
       </label>
       <label class="opt-pill">
-        <input class="opt-pill-input" type="checkbox" name="text_only" id="quick-text-only" />
+        <input class="opt-pill-input" type="checkbox" name="text_only" id="quick-text-only" checked />
         <span class="opt-pill-btn">Text only</span>
         <span class="opt-pill-tip">Fastest extraction for text-heavy PDFs. Slides and figures won&apos;t be rendered.</span>
       </label>
@@ -168,10 +173,11 @@ def quick_upload_page(
         <span class="opt-pill-tip">For .ipynb notebooks: extract cell outputs, tables, and plots.</span>
       </label>
     </div>
+    <div id="quick-deep-warning" class="hint-banner" style="display:none;margin-top:10px;border-color:#fde68a;background:#fffbeb;color:#92400e;">
+      Deep extraction is not downloaded yet. Turn it on in <strong>Settings</strong> (gear icon at top right) to download it first.
+    </div>
 
-    <div style="margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <button type="submit" class="btn btn-primary" id="quick-submit-btn">Upload &amp; Process</button>
-      <button type="button" class="btn btn-outline btn-quiet-danger" id="quick-cancel-btn" style="display:none;" onclick="cancelQuickUpload()">Cancel Upload</button>
+    <div style="margin-top:8px;">
       <span id="quick-upload-status" class="status-msg" role="status" aria-live="polite"></span>
     </div>
     <div id="quick-progress-wrap" class="bg-jobs-banner" hidden style="margin-top:14px;margin-bottom:0;">
@@ -233,6 +239,8 @@ if (quickDrop && quickFile) {
     }
   });
 }
+
+bindExclusiveExtraction('quick-text-only', 'quick-deep', 'quick-deep-warning');
 
 function escapeHtmlQuick(str) {
   return String(str || '').replace(/[&<>"']/g, (ch) => ({
@@ -381,12 +389,7 @@ document.getElementById('quick-upload-form')?.addEventListener('submit', async (
     }
     document.getElementById('qdoc-temp-row')?.remove();
     if (progWrap) progWrap.hidden = true;
-    const rawErr = await res.text();
-    let msg = rawErr || 'Upload failed.';
-    try {
-      const parsed = JSON.parse(rawErr);
-      if (parsed && parsed.detail) msg = String(parsed.detail);
-    } catch (_) {}
+    const msg = await friendlyHttpError(res, 'Upload failed. Please try again.');
     if (st) { st.classList.add('err'); st.textContent = msg; }
   } catch (err) {
     if (err && err.name === 'AbortError') return;
@@ -403,7 +406,7 @@ document.getElementById('quick-upload-form')?.addEventListener('submit', async (
 async function renameQuickDoc(button) {
   const id = button.dataset.docId;
   const current = button.dataset.docTitle || '';
-  const next = window.prompt('Rename document:', current);
+  const next = await acadmessPrompt('Rename document', current);
   if (!next || !next.trim() || next.trim() === current) return;
   const res = await fetch('/api/quick/' + encodeURIComponent(id), {
     method: 'PATCH',
@@ -411,7 +414,7 @@ async function renameQuickDoc(button) {
     body: JSON.stringify({ title: next.trim() }),
   });
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not rename this document.'), 'Rename failed');
 }
 
 async function toggleQuickPublish(id, nextPub) {
@@ -421,16 +424,17 @@ async function toggleQuickPublish(id, nextPub) {
     body: JSON.stringify({ is_published: nextPub }),
   });
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not update document status.'), 'Update failed');
 }
 
 async function deleteQuickDoc(button) {
   const id = button.dataset.docId;
   const title = button.dataset.docTitle || 'this document';
-  if (!window.confirm('Delete "' + title + '"?')) return;
+  const ok = await acadmessConfirm('Delete "' + title + '"?', { title: 'Delete Document', confirmLabel: 'Delete' });
+  if (!ok) return;
   const res = await fetch('/api/quick/' + encodeURIComponent(id), { method: 'DELETE' });
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not delete this document.'), 'Delete failed');
 }
 """
 
@@ -547,10 +551,10 @@ def quick_document_inspector(doc_id: uuid.UUID, ctx: PortalUiDep) -> HTMLRespons
 async function deleteQuickAndBack(button) {
   const id = button.dataset.docId;
   const title = button.dataset.docTitle || 'this document';
-  if (!window.confirm('Delete "' + title + '"?')) return;
+  const ok = await acadmessConfirm('Delete "' + title + '"?', { title: 'Delete Document', confirmLabel: 'Delete' });
+  if (!ok) return;
   const res = await fetch('/api/quick/' + encodeURIComponent(id), { method: 'DELETE' });
   if (res.ok) window.location.href = '/ui/quick';
-  else alert(await res.text());
 }
 """
     html_doc = render_app_shell(

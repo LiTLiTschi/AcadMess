@@ -25,7 +25,110 @@
       </div>
     </header>
 
-    <main class="splash-center">
+    <!-- First-Time Setup Wizard (shown once before anything downloads or starts) -->
+    <main class="setup-center" id="setup-view" hidden>
+      <div class="setup-head">
+        <img src="acadmess-logo.png" alt="AcadMess logo" class="setup-logo" />
+        <h1>Set up AcadMess</h1>
+        <p>Choose what to download before starting. You can change everything later in Settings.</p>
+      </div>
+
+      <div class="setup-card" id="setup-docker-card" hidden>
+        <div class="setup-docker-row">
+          <div>
+            <strong id="setup-docker-title">Checking Docker Desktop…</strong>
+            <p class="muted" id="setup-docker-sub">AcadMess needs Docker Desktop to run privately on your computer.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-shrink:0;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-setup-docker-action" hidden>Download Docker Desktop</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-setup-docker-recheck">Check Again</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="preset-grid" id="setup-presets">
+        <button type="button" class="preset-card is-selected" data-preset="lightweight">
+          <div class="preset-top">
+            <strong>Lightweight</strong>
+            <span class="pill pill-ok">Recommended</span>
+          </div>
+          <p>Fast setup (~2.6 GB). Smooth on 4 GB RAM laptops.</p>
+        </button>
+        <button type="button" class="preset-card" data-preset="full">
+          <div class="preset-top">
+            <strong>Full Power</strong>
+            <span class="size-badge">~5.5 GB</span>
+          </div>
+          <p>Enables Deep Extraction and Slide &amp; Document Images right away.</p>
+        </button>
+      </div>
+
+      <div class="setup-card">
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title-row">
+              <strong>Deep Extraction</strong>
+              <span class="size-badge">~1.8 GB</span>
+            </div>
+            <p class="muted">Better at reading complex tables, scanned pages, and equations.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Deep Extraction">
+            <input type="checkbox" id="setup-deep" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title-row">
+              <strong>Slide &amp; Document Images</strong>
+              <span class="size-badge">~1.1 GB</span>
+            </div>
+            <p class="muted">Saves pages and slides as images so AI can see charts and diagrams.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Slide and Document Images">
+            <input type="checkbox" id="setup-render" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title-row">
+              <strong>Smarter Search</strong>
+              <span class="size-badge">~1.1 GB RAM</span>
+            </div>
+            <p class="muted">Improves answer accuracy across large libraries. Best kept off on 4 GB RAM laptops.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Smarter Search">
+            <input type="checkbox" id="setup-reranker" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row setting-row-last">
+          <div class="setting-info">
+            <strong>Processing Speed</strong>
+            <p class="muted">Choose how many files to process at once.</p>
+          </div>
+          <select id="setup-workers" class="select-input">
+            <option value="auto">Automatic (Recommended)</option>
+            <option value="1">Battery Saver (1 at a time)</option>
+            <option value="2">Fast (2 at a time)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="setup-alert"></div>
+
+      <div class="setup-footer-bar">
+        <span class="setup-estimate" id="setup-estimate">Estimated download: ~2.6 GB · Recommended for 4 GB+ RAM</span>
+        <button type="button" class="btn btn-primary" id="btn-setup-start">Set Up &amp; Start AcadMess</button>
+      </div>
+    </main>
+
+    <!-- Normal Startup Launcher -->
+    <main class="splash-center" id="boot-view">
       <div class="logo-stage" id="logo-stage">
         <div class="logo-halo"></div>
         <svg class="logo-orbit" viewBox="0 0 108 108" fill="none" aria-hidden="true">
@@ -97,6 +200,7 @@
     <footer class="splash-foot" id="meta-line">Initializing local workspace…</footer>
   </div>
 
+  <script src="errors.js"></script>
   <script src="launcher.js"></script>
 </body>
 </html>

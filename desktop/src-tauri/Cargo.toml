@@ -1,6 +1,6 @@
 [package]
 name = "acadmess-desktop"
-version = "0.2.2"
+version = "0.2.3"
 description = "AcadMess Local Edition Desktop"
 authors = ["Vishal Dhariwal"]
 edition = "2021"

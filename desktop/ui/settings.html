@@ -11,12 +11,21 @@
     <div class="brand-hdr">
       <div class="brand-title">
         <span>Settings</span>
-        <span class="brand-badge" id="settings-ram-badge">Checking...</span>
       </div>
-      <button type="button" class="btn btn-outline btn-sm" id="btn-open-ctrl">Controls &amp; Logs</button>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-engine-toggle" disabled title="Start or stop the local server (ChatGPT &amp; Claude connect while running)">Checking…</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-ctrl">Controls &amp; Logs</button>
+      </div>
     </div>
 
     <div id="settings-alert"></div>
+    <div id="optional-warning-banner" class="restart-banner" style="display:none;">
+      <div class="restart-banner-text">
+        <strong>Optional feature needs attention</strong>
+        <span id="optional-warning-text"></span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="btn-dismiss-opt-warn">Dismiss</button>
+    </div>
     <div id="restart-banner" class="restart-banner" style="display:none;">
       <div class="restart-banner-text">
         <strong>Restart needed</strong>
@@ -102,6 +111,20 @@
 
     <div class="settings-card">
       <div class="settings-card-hdr" style="margin-bottom:10px;">
+        <h2>Troubleshooting &amp; System</h2>
+        <p class="muted">Quick shortcuts if startup stalls, images need updating, or you want to adjust security/RAM permissions.</p>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-repair-images">Repair / Update Images</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-security">Open Security Settings</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-docker">Open Docker Desktop</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-logs">Open Logs Folder</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-rerun-setup">Re-run Setup Wizard</button>
+      </div>
+    </div>
+
+    <div class="settings-card">
+      <div class="settings-card-hdr" style="margin-bottom:10px;">
         <h2>Storage &amp; Data</h2>
         <p class="muted" id="data-dir-text" style="word-break:break-all;">Loading...</p>
       </div>
@@ -110,7 +133,15 @@
         <button type="button" class="btn btn-outline btn-sm" id="btn-reclaim">Free Up Disk Space</button>
       </div>
     </div>
+
+    <p class="muted" style="text-align:center;font-size:0.78rem;margin:8px 0 0;">
+      100% local &amp; open source &middot; Your files stay on your computer.
+      <a href="https://github.com/VishalDhariwal/AcadMess" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">Source code</a>
+      &middot;
+      <a href="https://github.com/VishalDhariwal/AcadMess/issues" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">Report an issue</a>
+    </p>
   </div>
+  <script src="errors.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

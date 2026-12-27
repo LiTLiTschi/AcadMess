@@ -128,6 +128,8 @@ pub fn ensure_env_local(data_dir: &Path) -> Result<PathBuf, String> {
              ACADMESS_LIBREOFFICE_MODE=docker\n\
              ACADMESS_DEEP_ENABLED=false\n\
              ACADMESS_RENDER_ENABLED=false\n\
+             ACADMESS_SETUP_COMPLETE=false\n\
+             ACADMESS_WORKERS_MODE=auto\n\
              ACADMESS_SESSION_SECRET={sess_secret}\n\
              ACADMESS_PUBLIC_BASE_URL=http://localhost:8000\n\
              ACADMESS_HOST_PORT=8000\n\
@@ -170,6 +172,15 @@ pub fn ensure_env_local(data_dir: &Path) -> Result<PathBuf, String> {
             }
             changed = true;
         }
+    }
+
+    if !lines
+        .iter()
+        .any(|l| l.trim_start().starts_with("ACADMESS_SETUP_COMPLETE="))
+    {
+        // Existing installations already completed setup before this wizard existed.
+        lines.push("ACADMESS_SETUP_COMPLETE=true".to_string());
+        changed = true;
     }
 
     if changed {

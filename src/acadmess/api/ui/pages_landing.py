@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from acadmess.api.ui.icons import (
+    author_photo_data_uri,
     brand_logo_data_uri,
     icon_arrow_right,
     icon_book,
@@ -44,7 +45,7 @@ def _render_navbar(_is_authenticated: bool = False, *, public_site: bool = False
         ("contact", "Contact"),
     ]
     if public_site:
-        nav_items.insert(1, ("download", "Download"))
+        nav_items.append(("download", "Download"))
     links = "".join(
         f'<li><a href="#{anchor}">{label}</a></li>'
         for anchor, label in nav_items
@@ -447,21 +448,70 @@ def _render_contribute_and_contact() -> str:
       </div>
 
       <article class="lp-author-hero" id="contact" data-reveal>
-        <div class="lp-author-hero-copy">
-          <span class="lp-kicker">Built by Vishal Dhariwal</span>
-          <h2>Let&rsquo;s connect &amp; build together.</h2>
-          <p>Questions, feedback, or collaborations? Reach out on LinkedIn or GitHub and connect with me directly.</p>
+        <div class="lp-author-top">
+          <div class="lp-author-avatar-wrap">
+            <img class="lp-author-avatar" src="{author_photo_data_uri()}" alt="Vishal Dhariwal" width="128" height="128" />
+          </div>
+          <div class="lp-author-hero-copy">
+            <span class="lp-kicker">Built by Vishal Dhariwal</span>
+            <h2>Let&rsquo;s connect &amp; build together.</h2>
+            <p>I build practical AI systems, local-first apps, and developer tools. Have feedback, ideas, or want to collaborate? Say hello directly.</p>
+            <div class="lp-author-actions">
+              <a class="lp-button" href="https://www.linkedin.com/in/vishal-dhariwal" target="_blank" rel="noopener noreferrer">Connect on LinkedIn {icon_arrow_right()}</a>
+              <a class="lp-button lp-button-quiet" href="https://github.com/VishalDhariwal" target="_blank" rel="noopener noreferrer">{icon_github(16)} GitHub (@VishalDhariwal)</a>
+            </div>
+          </div>
         </div>
-        <div class="lp-author-actions">
-          <a class="lp-button" href="https://www.linkedin.com/in/vishal-dhariwal" target="_blank" rel="noopener noreferrer">Connect on LinkedIn {icon_arrow_right()}</a>
-          <a class="lp-button secondary" href="https://github.com/VishalDhariwal" target="_blank" rel="noopener noreferrer">{icon_github(16)} GitHub (@VishalDhariwal)</a>
+        <div class="lp-author-work">
+          <div class="lp-author-work-hdr">
+            <span>More from my workshop</span>
+            <a href="https://github.com/VishalDhariwal?tab=repositories" target="_blank" rel="noopener noreferrer">View all on GitHub &rarr;</a>
+          </div>
+          <div class="lp-marquee" aria-label="Other projects by Vishal Dhariwal">
+            <div class="lp-marquee-track">
+              {"".join(
+                  f'<a class="lp-work-card" href="{url}" target="_blank" rel="noopener noreferrer">'
+                  f'<div class="lp-work-top"><strong>{name}</strong><span class="lp-work-tag">{tag}</span></div>'
+                  f'<p>{desc}</p>'
+                  f'<span class="lp-work-link">Explore repo &rarr;</span>'
+                  f'</a>'
+                  for name, tag, desc, url in (
+                      ("NDR-Rescue", "Python · AI", "Multilingual AI system to rescue non-delivery COD shipments with live ops handover.", "https://github.com/VishalDhariwal/NDR-Rescue"),
+                      ("Sanket", "TypeScript · ML", "Real-time geospatial fire detection with dual ML classification and emergency response.", "https://github.com/VishalDhariwal/Sanket"),
+                      ("CartPilot", "Python", "Retail operating system and e-commerce platform for grocery chains and dark stores.", "https://github.com/VishalDhariwal/CartPilot"),
+                      ("Freight Settlement", "Python · AI", "Autonomous freight auditing platform built to catch billing leakage and overpayments.", "https://github.com/VishalDhariwal/freight-settlement-intelligence"),
+                      ("Wastely", "Kotlin · Android", "Minimalist local-first timer for invested vs. lost time — zero accounts or tracking.", "https://github.com/VishalDhariwal/Wastely"),
+                      ("Machine Failure ML", "ML · IoT", "End-to-end equipment health monitoring and anomaly detection from sensor data.", "https://github.com/VishalDhariwal/Machine-Failure-Prediction-"),
+                      ("Youtube-4X", "Chrome Ext", "Lightweight extension for fine-grained video playback speed from 0.2x to 4.0x.", "https://github.com/VishalDhariwal/Youtube-4X"),
+                  )
+              ) * 2}
+            </div>
+          </div>
         </div>
       </article>
     </div>
   </section>"""
 
 
-def _render_download_section() -> str:
+def _render_download_section(release_assets: dict[str, str] | None = None) -> str:
+    assets = release_assets or {}
+    tag = assets.get("tag", "")
+    mac_arm_url = assets.get("mac_arm", f"{GITHUB_REPO}/releases")
+    mac_intel_url = assets.get("mac_intel", mac_arm_url)
+    win_url = assets.get("win_exe", f"{GITHUB_REPO}/releases")
+    cli_url = assets.get("cli_zip", f"{GITHUB_RELEASES}/download/acadmess-local.zip")
+    rel_page = assets.get("html_url", GITHUB_RELEASES)
+
+    def _dl_attrs(url: str) -> str:
+        if "/releases/download/" in url:
+            return 'download'
+        return 'target="_blank" rel="noopener noreferrer"'
+
+    version_html = (
+        f'Version <strong>{tag}</strong> &middot; '
+        if tag
+        else ""
+    )
     return f"""
   <section class="lp-section lp-band" id="download" aria-labelledby="download-title">
     <div class="lp-wrap">
@@ -478,8 +528,8 @@ def _render_download_section() -> str:
           </div>
           <p>Desktop app for Apple Silicon and Intel Macs.</p>
           <div class="lp-download-actions">
-            <a class="lp-button" id="dl-btn-mac-arm" href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer">Download for Mac{icon_arrow_right()}</a>
-            <a class="lp-button lp-button-quiet" id="dl-btn-mac-intel" href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer">Intel Mac (.dmg)</a>
+            <a class="lp-button" id="dl-btn-mac-arm" href="{mac_arm_url}" {_dl_attrs(mac_arm_url)}>Download for Mac{icon_arrow_right()}</a>
+            <a class="lp-button lp-button-quiet" id="dl-btn-mac-intel" href="{mac_intel_url}" {_dl_attrs(mac_intel_url)}>Intel Mac (.dmg)</a>
           </div>
           <p class="lp-download-tip">
             <strong>First launch:</strong> Open once, then allow in <strong>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</strong>.
@@ -492,16 +542,29 @@ def _render_download_section() -> str:
           </div>
           <p>Desktop installer for Windows PCs.</p>
           <div class="lp-download-actions">
-            <a class="lp-button" id="dl-btn-win" href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer">Download for Windows{icon_arrow_right()}</a>
+            <a class="lp-button" id="dl-btn-win" href="{win_url}" {_dl_attrs(win_url)}>Download for Windows{icon_arrow_right()}</a>
           </div>
           <p class="lp-download-tip">
             <strong>First launch:</strong> Click <strong>More info &rarr; Run anyway</strong> if Windows SmartScreen appears.
           </p>
         </article>
       </div>
+      <div class="lp-download-alt" data-reveal>
+        <div class="lp-download-alt-left">
+          <strong>Prefer Docker or source code?</strong>
+          <span>Download the lightweight bundle or clone the repo and run <code>./start.sh up</code> (or <code>start.cmd up</code> on Windows).</span>
+        </div>
+        <div class="lp-download-alt-actions">
+          <a class="lp-button lp-button-quiet" id="dl-btn-cli" href="{cli_url}" {_dl_attrs(cli_url)}>Download ZIP</a>
+          <div class="lp-clone-box">
+            <code id="lp-clone-cmd">git clone {GITHUB_REPO}.git</code>
+            <button type="button" class="lp-copy-btn" id="lp-copy-clone">Copy</button>
+          </div>
+        </div>
+      </div>
       <div class="lp-download-meta" data-reveal>
         <span>Requires <a href="{DOCKER_DESKTOP_URL}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Docker Desktop</a> &middot; 4 GB+ RAM</span>
-        <span id="dl-release-meta"><a id="dl-btn-cli" href="{GITHUB_RELEASES}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">CLI Bundle (.zip)</a> &middot; <a href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">All Releases</a></span>
+        <span id="dl-release-meta">{version_html}<a href="{rel_page}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Release notes</a> &middot; <a href="{GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">All Releases</a></span>
       </div>
     </div>
   </section>"""
@@ -837,7 +900,12 @@ _LANDING_SCRIPT = r"""
         const cliZip = pick((n) => n.endsWith('.zip'));
         const setHref = (id, asset) => {
           const el = document.getElementById(id);
-          if (el && asset && asset.browser_download_url) el.href = asset.browser_download_url;
+          if (el && asset && asset.browser_download_url) {
+            el.href = asset.browser_download_url;
+            el.removeAttribute('target');
+            el.removeAttribute('rel');
+            el.setAttribute('download', '');
+          }
         };
         setHref('dl-btn-mac-arm', macAny);
         setHref('dl-btn-mac-intel', macIntel || macAny);
@@ -845,18 +913,36 @@ _LANDING_SCRIPT = r"""
         setHref('dl-btn-cli', cliZip);
         const meta = document.getElementById('dl-release-meta');
         if (meta && rel.tag_name && (macAny || winExe)) {
-          const cliLink = cliZip && cliZip.browser_download_url ? cliZip.browser_download_url : '""" + GITHUB_RELEASES + """';
-          meta.innerHTML = 'Version <strong>' + String(rel.tag_name).replace(/[<>&]/g, '') + '</strong> &middot; <a href="' + cliLink + '" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">CLI Bundle (.zip)</a> &middot; <a href="' + (rel.html_url || '""" + GITHUB_RELEASES + """') + '" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Release notes</a>';
+          meta.innerHTML = 'Version <strong>' + String(rel.tag_name).replace(/[<>&]/g, '') + '</strong> &middot; <a href="' + (rel.html_url || '""" + GITHUB_RELEASES + """') + '" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Release notes</a> &middot; <a href=\"""" + GITHUB_REPO + """/releases\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"text-decoration:underline;\">All Releases</a>';
         }
       })
       .catch(() => {});
+  }
+  const copyCloneBtn = document.getElementById('lp-copy-clone');
+  const cloneCmdEl = document.getElementById('lp-clone-cmd');
+  if (copyCloneBtn && cloneCmdEl) {
+    copyCloneBtn.addEventListener('click', () => {
+      const txt = cloneCmdEl.textContent || '';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => {
+          const prev = copyCloneBtn.textContent;
+          copyCloneBtn.textContent = 'Copied!';
+          window.setTimeout(() => { copyCloneBtn.textContent = prev; }, 1600);
+        }).catch(() => {});
+      }
+    });
   }
 })();
 """
 
 
-def _render_landing_page(is_authenticated: bool, *, public_site: bool = False) -> str:
-    download_html = _render_download_section() if public_site else ""
+def _render_landing_page(
+    is_authenticated: bool,
+    *,
+    public_site: bool = False,
+    release_assets: dict[str, str] | None = None,
+) -> str:
+    download_html = _render_download_section(release_assets) if public_site else ""
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8" />'
         '<meta name="viewport" content="width=device-width, initial-scale=1" />'
@@ -880,9 +966,9 @@ def _render_landing_page(is_authenticated: bool, *, public_site: bool = False) -
     )
 
 
-def render_public_landing_html() -> str:
+def render_public_landing_html(release_assets: dict[str, str] | None = None) -> str:
     """Render the standalone public landing page with desktop download links for Azure hosting."""
-    return _render_landing_page(False, public_site=True)
+    return _render_landing_page(False, public_site=True, release_assets=release_assets)
 
 
 @router.get("/", response_class=HTMLResponse)

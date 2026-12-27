@@ -5,6 +5,15 @@ from functools import lru_cache
 from pathlib import Path
 
 _LOGO_ASSET_PATH = Path(__file__).resolve().parent / "assets" / "acadmess-logo.png"
+_AUTHOR_PHOTO_PATH = Path(__file__).resolve().parent / "assets" / "vishal-dhariwal.webp"
+
+
+@lru_cache(maxsize=1)
+def author_photo_data_uri() -> str:
+    """Return the optimized author portrait WebP as a cacheable data URI."""
+    raw = _AUTHOR_PHOTO_PATH.read_bytes()
+    b64 = base64.b64encode(raw).decode("ascii")
+    return f"data:image/webp;base64,{b64}"
 
 
 @lru_cache(maxsize=1)
@@ -154,6 +163,24 @@ def icon_dots(size: int = 16) -> str:
     return svg(
         '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
         '<circle cx="5" cy="12" r="1"/>',
+        size,
+    )
+
+
+def icon_trash(size: int = 15) -> str:
+    return svg(
+        '<polyline points="3 6 5 6 21 6"/>'
+        '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>'
+        '<path d="M10 11v6"/><path d="M14 11v6"/>'
+        '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+        size,
+    )
+
+
+def icon_refresh(size: int = 16) -> str:
+    return svg(
+        '<path d="M21 12a9 9 0 1 1-2.64-6.36"/>'
+        '<polyline points="21 3 21 9 15 9"/>',
         size,
     )
 

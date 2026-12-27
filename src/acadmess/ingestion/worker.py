@@ -337,9 +337,11 @@ class IngestionWorker:
                         doc.ingestion_status = "failed"
                         doc.is_published = False
                     if job is not None:
+                        from acadmess.api.errors import humanize_ingestion_error
+
                         job.status = "failed"
                         job.stage = "failed"
-                        job.error_message = str(exc)
+                        job.error_message = humanize_ingestion_error(exc)
                         job.finished_at = datetime.now(UTC)
                     session.flush()
             except Exception:

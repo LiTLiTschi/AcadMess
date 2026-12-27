@@ -336,7 +336,10 @@ document.querySelectorAll('.asset-form').forEach((form) => {{
       }})
     }});
     if (res.ok) msg.textContent = 'Saved!';
-    else {{ msg.classList.add('err'); msg.textContent = 'Error: ' + (await res.text()); }}
+    else {{
+      msg.classList.add('err');
+      msg.textContent = await friendlyHttpError(res, 'Could not save changes.');
+    }}
   }});
 }});
 
@@ -347,7 +350,10 @@ async function publishVersion(id) {{
     body: JSON.stringify({{ is_published: true }})
   }});
   if (res.ok) window.location.href = '/ui/documents/' + id;
-  else alert(await res.text());
+  else {{
+    const errMsg = await friendlyHttpError(res, 'Could not publish this version.');
+    acadmessAlert(errMsg, 'Publish failed');
+  }}
 }}
 
 document.getElementById('publish-btn')?.addEventListener('click', async () => {{
@@ -357,7 +363,7 @@ document.getElementById('publish-btn')?.addEventListener('click', async () => {{
     body: JSON.stringify({{ is_published: {next_pub} }})
   }});
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not update status.'), 'Update failed');
 }});
 
 document.getElementById('reprocess-btn')?.addEventListener('click', async () => {{
@@ -370,14 +376,21 @@ document.getElementById('reprocess-btn')?.addEventListener('click', async () => 
     const job = await res.json();
     await pollIngestionJob(job.job_id, btn, () => location.reload());
   }} else if (res.ok) location.reload();
-  else {{ btn.textContent = 'Failed'; alert(await res.text()); }}
+  else {{
+    btn.textContent = 'Failed';
+    const errMsg = await friendlyHttpError(res, 'Could not re-process this document.');
+    acadmessAlert(errMsg, 'Re-process failed');
+  }}
 }});
 
 document.getElementById('delete-doc-btn')?.addEventListener('click', async () => {{
-  if (!confirm('Delete this document version permanently?')) return;
+  const ok = await acadmessConfirm(
+    'Delete this document version permanently?',
+    {{ title: 'Delete Version', confirmLabel: 'Delete' }}
+  );
+  if (!ok) return;
   const res = await fetch('/api/documents/{doc.id}', {{ method: 'DELETE' }});
   if (res.ok) window.location.href = '/ui/subjects/{doc.subject_id}';
-  else alert(await res.text());
 }});
 
 document.getElementById('new-version-form')?.addEventListener('submit', async (e) => {{
@@ -403,7 +416,7 @@ document.getElementById('new-version-form')?.addEventListener('submit', async (e
     window.location.href = '/ui/documents/' + data.document_id;
   }} else {{
     msg.classList.add('err');
-    msg.textContent = await res.text();
+    msg.textContent = await friendlyHttpError(res, 'Could not upload new version.');
   }}
 }});"""
 

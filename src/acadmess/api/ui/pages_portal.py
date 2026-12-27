@@ -33,6 +33,7 @@ from acadmess.api.ui.icons import (
     icon_file,
     icon_layers,
     icon_plus,
+    icon_trash,
     icon_upload,
 )
 from acadmess.api.ui.security import json_for_html_script
@@ -375,20 +376,28 @@ def _render_materials_card(
                 f'data-university="{esc(doc.subject.university)}" '
                 f'data-parent-doc-id="{doc.id}" '
                 f'onclick="openUploadModalFromEl(this)">Upload New Version</button>'
-                f'<button type="button" class="popover-item danger" '
-                f'data-doc-id="{doc.id}" '
-                f'data-doc-title="{esc(doc.title)}" '
-                f'onclick="deleteDocFromEl(this)">Delete</button>'
                 if can_mod
                 else '<div class="popover-item" style="color:var(--muted);cursor:default;">'
                 "Owner/Uploader only</div>"
             )
+            delete_btn = (
+                f'<button type="button" class="icon-btn btn-quiet-danger" '
+                f'title="Delete" aria-label="Delete {esc(doc.title)}" '
+                f'data-doc-id="{doc.id}" '
+                f'data-doc-title="{esc(doc.title)}" '
+                f'onclick="deleteDocFromEl(this)">{icon_trash(15)}</button>'
+                if can_mod
+                else ""
+            )
             action_html = f"""
-<div class="row-menu-wrap">
-  <button type="button" class="icon-btn" onclick="toggleRowMenu(this)"
-    aria-label="Material actions">{icon_dots()}</button>
-  <div class="row-menu-pop">
-    <a class="popover-item" href="/ui/documents/{doc.id}">Inspect Slides</a>{mod_actions}
+<div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;">
+  {delete_btn}
+  <div class="row-menu-wrap">
+    <button type="button" class="icon-btn" onclick="toggleRowMenu(this)"
+      aria-label="Material actions">{icon_dots()}</button>
+    <div class="row-menu-pop">
+      <a class="popover-item" href="/ui/documents/{doc.id}">Inspect Slides</a>{mod_actions}
+    </div>
   </div>
 </div>"""
         else:
@@ -513,7 +522,7 @@ async function toggleSubjectPublished(button) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({is_published: target})
       });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new Error(await friendlyHttpError(response, 'Could not update material.'));
     }
     location.reload();
   } catch (error) {
@@ -1117,9 +1126,10 @@ document.querySelectorAll('.local-copy-button').forEach((button) => {
 });
 
 document.querySelectorAll('.connect-revoke').forEach((button) => button.addEventListener('click', async () => {
-  if (!window.confirm('Disconnect this assistant from Acadmess?')) return;
+  const ok = await acadmessConfirm('Disconnect this assistant from Acadmess?', { title: 'Disconnect AI', confirmLabel: 'Disconnect' });
+  if (!ok) return;
   const response = await fetch('/api/oauth/connections/' + encodeURIComponent(button.dataset.clientId) + '/revoke', {method: 'POST'});
-  if (response.ok) location.reload(); else alert('Could not revoke this connection.');
+  if (response.ok) location.reload();
 }));
 """
     return _render_page(

@@ -11,6 +11,7 @@ from acadmess.api.ui.icons import (
     icon_book,
     icon_database,
     icon_link,
+    icon_refresh,
     icon_search,
     icon_settings,
     icon_sparkles,
@@ -67,6 +68,9 @@ def render_topbar(
           placeholder="Search library..." aria-label="Search library" />
         <span class="kbd-hint">&#8984;K</span>
       </div>
+      <button type="button" class="icon-btn" id="global-refresh-btn" title="Refresh (⌘R / Ctrl+R)" aria-label="Refresh page" onclick="refreshAppPage(this)">
+        {icon_refresh(16)}
+      </button>
       <a class="icon-btn" href="/ui/settings" title="Settings" aria-label="Settings">
         {icon_settings(17)}
       </a>
@@ -93,75 +97,48 @@ def render_modals(
     )
     upload_modal = f"""
 <div class="modal-backdrop" id="upload-modal" role="dialog" aria-modal="true" aria-label="Upload Course Material">
-  <div class="modal-card">
+  <div class="modal-card" style="max-width:560px;">
     <div class="modal-hdr">
-      <h2 class="modal-title">Upload Course Material</h2>
+      <h2 class="modal-title">Upload Material</h2>
       <button type="button" class="icon-btn" aria-label="Close" onclick="closeModal('upload-modal')">&times;</button>
     </div>
     {no_subj_banner}
     <form id="modal-upload-form">
-      <div class="dropzone" id="upload-dropzone">
+      <div class="dropzone" id="upload-dropzone" style="padding:22px 16px;">
         <input type="file" id="modal-upload-file" name="file" accept=".pdf,.pptx,.docx,.ipynb,.png,.jpg,.jpeg,.webp" multiple />
-        <div style="color:var(--accent);margin-bottom:6px;">{icon_upload(24)}</div>
-        <div style="font-weight:700;font-size:0.94rem;" id="dropzone-file-label">
-          Drop PDF, PPTX, DOCX, .ipynb, or Image files here, or click to browse
+        <div style="color:var(--accent);margin-bottom:6px;">{icon_upload(22)}</div>
+        <div style="font-weight:700;font-size:0.93rem;" id="dropzone-file-label">
+          Drop files here, or click to browse
         </div>
-        <div style="font-size:0.8rem;color:var(--muted);margin-top:4px;">
-          Select multiple files to queue them automatically in the background
+        <div style="font-size:0.79rem;color:var(--muted);margin-top:3px;" id="dropzone-file-sub">
+          PDF, PPTX, DOCX, .ipynb, or images
         </div>
       </div>
-      <div id="modal-upload-queue" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;max-height:150px;overflow:auto;font-size:0.83rem;"></div>
+      <div id="modal-upload-queue" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;max-height:140px;overflow:auto;font-size:0.82rem;"></div>
 
-      <div class="grid-2" style="margin-top:8px;">
-        <div>
-          <label class="form-label">Subject
-            <button type="button" class="text-action" style="font-size:0.78rem;margin-left:6px;"
-              onclick="openModal('subject-modal')">+ New</button>
-          </label>
-          <select class="form-select" id="modal-upload-subject" name="subject_code" required>
+      <div style="margin-top:12px;">
+        <input type="hidden" name="doc_order" value="1" />
+        <label class="form-label">Subject
+          <button type="button" class="text-action" style="font-size:0.78rem;margin-left:6px;"
+            onclick="openModal('subject-modal')">+ New</button>
+        </label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:nowrap;">
+          <select class="form-select" id="modal-upload-subject" name="subject_code" required style="flex:1;min-width:0;">
             {subject_options_html}
           </select>
-        </div>
-        <div>
-          <label class="form-label">Course Unit (optional)
-            <button type="button" class="text-action" style="font-size:0.78rem;margin-left:6px;"
-              onclick="toggleInlineNewUnit()">+ New</button>
-          </label>
-          <select class="form-select" id="modal-upload-unit" name="unit_order">
-            <option value="">(No Unit)</option>
-          </select>
-          <div id="modal-new-unit-wrap" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-subtle);">
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input class="form-input" id="inline-unit-order" type="number" min="1" value="1" style="width:72px;" title="Unit number" />
-              <input class="form-input" id="inline-unit-title" type="text" placeholder="Unit title (e.g. Neural Networks)" style="flex:1;" />
-              <button type="button" class="btn btn-primary btn-sm" id="inline-unit-save-btn" onclick="createInlineUnit()">Add</button>
-            </div>
-            <div id="inline-unit-status" class="status-msg" style="margin:4px 0 0;font-size:0.76rem;"></div>
-          </div>
+          <button type="submit" class="btn btn-primary" id="modal-upload-submit" style="flex-shrink:0;white-space:nowrap;">Upload &amp; Process</button>
+          <button type="button" class="btn btn-outline btn-quiet-danger" id="modal-upload-abort" style="display:none;flex-shrink:0;white-space:nowrap;" onclick="cancelActiveUpload()">Cancel</button>
         </div>
       </div>
 
-      <div>
-        <input type="hidden" name="doc_order" value="1" />
-        <label class="form-label">Document Type</label>
-        <select class="form-select" name="doc_type">
-          <option value="slides">Slides</option>
-          <option value="notes">Notes</option>
-          <option value="syllabus">Syllabus</option>
-          <option value="assignment">Assignment</option>
-          <option value="exam_paper">Exam Paper</option>
-          <option value="textbook">Textbook</option>
-        </select>
-      </div>
-
-      <div class="upload-options-row">
+      <div class="upload-options-row" style="margin-top:12px;">
         <label class="opt-pill">
           <input class="opt-pill-input" type="checkbox" name="is_published" id="modal-upload-publish" checked />
           <span class="opt-pill-btn">Publish</span>
           <span class="opt-pill-tip">Make this document searchable by connected AI assistants right away.</span>
         </label>
         <label class="opt-pill">
-          <input class="opt-pill-input" type="checkbox" name="text_only" id="modal-upload-text-only" />
+          <input class="opt-pill-input" type="checkbox" name="text_only" id="modal-upload-text-only" checked />
           <span class="opt-pill-btn">Text only</span>
           <span class="opt-pill-tip">Fastest extraction for text-heavy PDFs. Slides and figures won&apos;t be rendered.</span>
         </label>
@@ -170,30 +147,68 @@ def render_modals(
           <span class="opt-pill-btn">Deep extraction</span>
           <span class="opt-pill-tip">Extracts complex layouts, tables, diagrams, and equations (slower).</span>
         </label>
-        <label class="opt-pill">
+        <label class="opt-pill" id="modal-include-outputs-wrap" style="display:none;">
           <input class="opt-pill-input" type="checkbox" name="include_outputs" id="modal-upload-include-outputs" checked />
           <span class="opt-pill-btn">Include outputs</span>
           <span class="opt-pill-tip">For .ipynb notebooks: extract cell outputs, tables, and plots.</span>
         </label>
-        <label class="opt-pill">
-          <input class="opt-pill-input" type="checkbox" id="toggle-new-version" />
-          <span class="opt-pill-btn">New version</span>
-          <span class="opt-pill-tip">Upload as a new draft version of an existing document.</span>
-        </label>
       </div>
-      <div id="modal-parent-wrap" style="display:none;margin-top:10px;">
-        <label class="form-label" style="margin-top:2px;">Parent Document</label>
-        <select class="form-select" id="modal-upload-parent" name="parent_document_id">
-          <option value="">Select existing document...</option>
-        </select>
+      <div id="modal-deep-warning" class="hint-banner" style="display:none;margin-top:10px;border-color:#fde68a;background:#fffbeb;color:#92400e;">
+        Deep extraction is not downloaded yet. Turn it on in <strong>Settings</strong> (gear icon at top right) to download it first.
       </div>
 
-      <div style="margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <button type="submit" class="btn btn-primary" id="modal-upload-submit">Upload &amp; Process</button>
-        <button type="button" class="btn btn-outline btn-quiet-danger" id="modal-upload-abort" style="display:none;" onclick="cancelActiveUpload()">Cancel Upload</button>
-        <button type="button" class="btn btn-outline" id="modal-upload-cancel" onclick="closeModal('upload-modal')">Cancel</button>
+      <details id="modal-more-options" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+        <summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--muted);user-select:none;">
+          More options <span id="modal-detected-type-badge" style="font-weight:500;margin-left:6px;opacity:0.8;"></span>
+        </summary>
+        <div class="grid-2" style="margin-top:10px;">
+          <div>
+            <label class="form-label" style="margin-top:0;">Document Type</label>
+            <select class="form-select" id="modal-upload-doc-type" name="doc_type">
+              <option value="slides">Slides</option>
+              <option value="notes">Notes</option>
+              <option value="syllabus">Syllabus</option>
+              <option value="assignment">Assignment</option>
+              <option value="exam_paper">Exam Paper</option>
+              <option value="textbook">Textbook</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" style="margin-top:0;">Course Unit (optional)
+              <button type="button" class="text-action" style="font-size:0.78rem;margin-left:6px;"
+                onclick="toggleInlineNewUnit()">+ New</button>
+            </label>
+            <select class="form-select" id="modal-upload-unit" name="unit_order">
+              <option value="">(No Unit)</option>
+            </select>
+          </div>
+        </div>
+        <div id="modal-new-unit-wrap" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-subtle);">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input class="form-input" id="inline-unit-order" type="number" min="1" value="1" style="width:72px;" title="Unit number" />
+            <input class="form-input" id="inline-unit-title" type="text" placeholder="Unit title (e.g. Neural Networks)" style="flex:1;" />
+            <button type="button" class="btn btn-primary btn-sm" id="inline-unit-save-btn" onclick="createInlineUnit()">Add</button>
+          </div>
+          <div id="inline-unit-status" class="status-msg" style="margin:4px 0 0;font-size:0.76rem;"></div>
+        </div>
+        <div style="margin-top:10px;">
+          <label class="opt-pill">
+            <input class="opt-pill-input" type="checkbox" id="toggle-new-version" />
+            <span class="opt-pill-btn">Upload as new version</span>
+            <span class="opt-pill-tip">Upload as a new draft version of an existing document.</span>
+          </label>
+        </div>
+        <div id="modal-parent-wrap" style="display:none;margin-top:8px;">
+          <label class="form-label" style="margin-top:2px;">Parent Document</label>
+          <select class="form-select" id="modal-upload-parent" name="parent_document_id">
+            <option value="">Select existing document...</option>
+          </select>
+        </div>
+      </details>
+
+      <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <button type="button" class="btn btn-outline" id="modal-upload-refresh" style="display:none;" onclick="location.reload()">Refresh Page</button>
-        <span id="modal-upload-status" class="status-msg"></span>
+        <span id="modal-upload-status" class="status-msg" style="margin:0;"></span>
       </div>
     </form>
   </div>
@@ -227,6 +242,44 @@ def render_modals(
     lightbox_modal = """
 <div class="lightbox-backdrop" id="guide-lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" onclick="closeGuideLightbox()">
   <img class="lightbox-img" id="guide-lightbox-img" src="" alt="Screenshot preview" />
+</div>
+<div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-label="Confirm action">
+  <div class="modal-card" style="max-width:420px;">
+    <div class="modal-hdr">
+      <h2 class="modal-title" id="confirm-modal-title">Confirm</h2>
+      <button type="button" class="icon-btn" aria-label="Close" id="confirm-modal-close">&times;</button>
+    </div>
+    <p id="confirm-modal-msg" style="margin:6px 0 18px;color:var(--muted);font-size:0.9rem;line-height:1.5;"></p>
+    <div style="display:flex;justify-content:flex-end;gap:10px;">
+      <button type="button" class="btn btn-outline" id="confirm-modal-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirm-modal-ok">Confirm</button>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop" id="prompt-modal" role="dialog" aria-modal="true" aria-label="Enter value">
+  <div class="modal-card" style="max-width:420px;">
+    <div class="modal-hdr">
+      <h2 class="modal-title" id="prompt-modal-title">Rename</h2>
+      <button type="button" class="icon-btn" aria-label="Close" id="prompt-modal-close">&times;</button>
+    </div>
+    <input class="form-input" id="prompt-modal-input" type="text" style="margin:6px 0 16px;" />
+    <div style="display:flex;justify-content:flex-end;gap:10px;">
+      <button type="button" class="btn btn-outline" id="prompt-modal-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="prompt-modal-ok">Save</button>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop" id="notice-modal" role="alertdialog" aria-modal="true" aria-label="Notice">
+  <div class="modal-card" style="max-width:420px;">
+    <div class="modal-hdr">
+      <h2 class="modal-title" id="notice-modal-title">Something went wrong</h2>
+      <button type="button" class="icon-btn" aria-label="Close" id="notice-modal-close">&times;</button>
+    </div>
+    <p id="notice-modal-msg" style="margin:6px 0 18px;color:var(--muted);font-size:0.9rem;line-height:1.5;"></p>
+    <div style="display:flex;justify-content:flex-end;">
+      <button type="button" class="btn btn-primary" id="notice-modal-ok">OK</button>
+    </div>
+  </div>
 </div>"""
 
     return upload_modal + subject_modal + lightbox_modal
@@ -578,7 +631,7 @@ async function createInlineUnit() {{
       body: JSON.stringify({{ unit_order: unitOrder, title }}),
     }});
     if (!res.ok) {{
-      if (st) {{ st.classList.add('err'); st.textContent = await res.text(); }}
+      if (st) {{ st.classList.add('err'); st.textContent = await friendlyHttpError(res, 'Could not add unit.'); }}
       return;
     }}
     const created = await res.json();
@@ -687,16 +740,52 @@ function renderSelectedQueuePreview(files) {{
     box.appendChild(row);
   }});
 }}
+function detectDocType(filename) {{
+  const name = String(filename || '').toLowerCase();
+  if (name.includes('syllabus')) return 'syllabus';
+  if (name.includes('assign') || name.includes('homework') || /\\bhw\\d/.test(name) || /\\blab\\b/.test(name)) return 'assignment';
+  if (name.includes('exam') || name.includes('midterm') || name.includes('quiz') || name.includes('pyq') || name.includes('final')) return 'exam_paper';
+  if (name.includes('textbook') || name.includes('book')) return 'textbook';
+  if (name.endsWith('.pptx')) return 'slides';
+  if (name.endsWith('.docx') || name.endsWith('.ipynb')) return 'notes';
+  if (name.includes('note') || name.includes('handout')) return 'notes';
+  return 'slides';
+}}
+
+const DOC_TYPE_LABELS = {{
+  slides: 'Slides',
+  notes: 'Notes',
+  syllabus: 'Syllabus',
+  assignment: 'Assignment',
+  exam_paper: 'Exam Paper',
+  textbook: 'Textbook',
+}};
+
 if (dropzone && fileInput) {{
   dropzone.addEventListener('click', () => fileInput.click());
   const updateFileLabel = () => {{
     const lbl = document.getElementById('dropzone-file-label');
+    const sub = document.getElementById('dropzone-file-sub');
+    const typeSel = document.getElementById('modal-upload-doc-type');
+    const badge = document.getElementById('modal-detected-type-badge');
+    const nbWrap = document.getElementById('modal-include-outputs-wrap');
     const files = Array.from(fileInput.files || []);
+    const hasNotebook = files.some((f) => /\\.ipynb$/i.test(f.name));
+    if (nbWrap) nbWrap.style.display = hasNotebook ? 'inline-flex' : 'none';
+    if (files.length > 0) {{
+      const detected = detectDocType(files[0].name);
+      if (typeSel) typeSel.value = detected;
+      if (badge) badge.textContent = '(Detected: ' + (DOC_TYPE_LABELS[detected] || 'Slides') + ')';
+      if (sub) sub.textContent = 'Detected type: ' + (DOC_TYPE_LABELS[detected] || 'Slides') + ' · Change in More options';
+    }} else {{
+      if (badge) badge.textContent = '';
+      if (sub) sub.textContent = 'PDF, PPTX, DOCX, .ipynb, or images';
+    }}
     if (lbl && files.length === 1) {{
-      lbl.textContent = 'Selected: ' + files[0].name;
+      lbl.textContent = files[0].name;
     }} else if (lbl && files.length > 1) {{
       const totalMb = files.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024);
-      lbl.textContent = 'Selected ' + files.length + ' files (' + totalMb.toFixed(1) + ' MB)';
+      lbl.textContent = files.length + ' files selected (' + totalMb.toFixed(1) + ' MB)';
     }}
     renderSelectedQueuePreview(files);
   }};
@@ -727,6 +816,49 @@ if (dropzone && fileInput) {{
     }}
   }});
 }}
+
+let _capsDeepAvailable = null;
+async function ensureCapabilitiesLoaded() {{
+  if (_capsDeepAvailable !== null) return _capsDeepAvailable;
+  try {{
+    const r = await fetch('/api/capabilities');
+    if (r.ok) {{
+      const data = await r.json();
+      _capsDeepAvailable = Boolean(data.deep_extraction);
+      return _capsDeepAvailable;
+    }}
+  }} catch (_) {{}}
+  return true;
+}}
+
+function bindExclusiveExtraction(textId, deepId, warnId) {{
+  const textEl = document.getElementById(textId);
+  const deepEl = document.getElementById(deepId);
+  const warnEl = document.getElementById(warnId);
+  if (!textEl || !deepEl) return;
+  textEl.addEventListener('change', () => {{
+    if (textEl.checked) {{
+      deepEl.checked = false;
+      if (warnEl) warnEl.style.display = 'none';
+    }}
+  }});
+  deepEl.addEventListener('change', async () => {{
+    if (!deepEl.checked) {{
+      if (warnEl) warnEl.style.display = 'none';
+      return;
+    }}
+    const available = await ensureCapabilitiesLoaded();
+    if (!available) {{
+      deepEl.checked = false;
+      textEl.checked = true;
+      if (warnEl) warnEl.style.display = 'block';
+      return;
+    }}
+    if (warnEl) warnEl.style.display = 'none';
+    textEl.checked = false;
+  }});
+}}
+bindExclusiveExtraction('modal-upload-text-only', 'modal-upload-deep', 'modal-deep-warning');
 
 let _modalUploadCtrl = null;
 let _modalUploadCancelled = false;
@@ -881,7 +1013,7 @@ if (modalUploadForm) {{
         failed += 1;
         if (rowStatus) {{
           rowStatus.classList.add('err');
-          rowStatus.textContent = await res.text();
+          rowStatus.textContent = await friendlyHttpError(res, 'Could not upload this file.');
         }}
       }}
     }}
@@ -951,9 +1083,49 @@ if (modalSubjectForm) {{
       }} else {{ location.reload(); }}
     }} else {{
       st.classList.add('err');
-      st.textContent = await res.text();
+      st.textContent = await friendlyHttpError(res, 'Could not save subject.');
     }}
   }});
+}}
+
+async function friendlyHttpError(res, fallback) {{
+  if (!res) return fallback || 'Could not reach AcadMess. Check that the engine is running in Settings.';
+  try {{
+    const raw = await res.text();
+    if (raw) {{
+      try {{
+        const data = JSON.parse(raw);
+        if (data && data.error && data.error.message) {{
+          return data.error.hint ? data.error.message + ' ' + data.error.hint : data.error.message;
+        }}
+        if (data && typeof data.detail === 'string' && data.detail.trim()) {{
+          return data.detail.trim();
+        }}
+      }} catch (_) {{}}
+    }}
+  }} catch (_) {{}}
+  if (res.status === 401 || res.status === 403) return "You don't have permission for this action.";
+  if (res.status === 404) return 'This item could not be found. It may have been deleted.';
+  if (res.status === 413) return 'This file is too large to upload.';
+  if (res.status === 429) return 'Too many requests right now. Wait a moment and try again.';
+  if (res.status === 503) return 'AcadMess is still starting up. Wait a few seconds and retry.';
+  if (res.status >= 500) return 'AcadMess ran into a problem. Try again in a moment.';
+  return fallback || 'Something went wrong. Please try again.';
+}}
+
+function acadmessAlert(message, title) {{
+  const modal = document.getElementById('notice-modal');
+  const titleEl = document.getElementById('notice-modal-title');
+  const msgEl = document.getElementById('notice-modal-msg');
+  const okBtn = document.getElementById('notice-modal-ok');
+  const closeBtn = document.getElementById('notice-modal-close');
+  if (!modal || !msgEl) return;
+  if (titleEl) titleEl.textContent = title || 'Something went wrong';
+  msgEl.textContent = String(message || 'Please try again.');
+  modal.classList.add('open');
+  const close = () => modal.classList.remove('open');
+  if (okBtn) okBtn.onclick = close;
+  if (closeBtn) closeBtn.onclick = close;
 }}
 
 async function toggleDocPublish(docId, nextPub) {{
@@ -963,7 +1135,67 @@ async function toggleDocPublish(docId, nextPub) {{
     body: JSON.stringify({{ is_published: nextPub }})
   }});
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not update document status.'), 'Update failed');
+}}
+
+function acadmessConfirm(message, opts) {{
+  const options = opts || {{}};
+  return new Promise((resolve) => {{
+    const modal = document.getElementById('confirm-modal');
+    const titleEl = document.getElementById('confirm-modal-title');
+    const msgEl = document.getElementById('confirm-modal-msg');
+    const okBtn = document.getElementById('confirm-modal-ok');
+    const cancelBtn = document.getElementById('confirm-modal-cancel');
+    const closeBtn = document.getElementById('confirm-modal-close');
+    if (!modal || !okBtn || !cancelBtn) {{ resolve(false); return; }}
+    if (titleEl) titleEl.textContent = options.title || 'Please confirm';
+    if (msgEl) msgEl.textContent = String(message || '');
+    okBtn.textContent = options.confirmLabel || 'Delete';
+    okBtn.style.background = options.danger === false ? '' : '#dc2626';
+    okBtn.style.borderColor = options.danger === false ? '' : '#dc2626';
+    modal.classList.add('open');
+    const done = (val) => {{
+      modal.classList.remove('open');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      if (closeBtn) closeBtn.onclick = null;
+      resolve(val);
+    }};
+    okBtn.onclick = () => done(true);
+    cancelBtn.onclick = () => done(false);
+    if (closeBtn) closeBtn.onclick = () => done(false);
+  }});
+}}
+
+function acadmessPrompt(title, defaultValue) {{
+  return new Promise((resolve) => {{
+    const modal = document.getElementById('prompt-modal');
+    const titleEl = document.getElementById('prompt-modal-title');
+    const inputEl = document.getElementById('prompt-modal-input');
+    const okBtn = document.getElementById('prompt-modal-ok');
+    const cancelBtn = document.getElementById('prompt-modal-cancel');
+    const closeBtn = document.getElementById('prompt-modal-close');
+    if (!modal || !inputEl || !okBtn || !cancelBtn) {{ resolve(null); return; }}
+    if (titleEl) titleEl.textContent = title || 'Rename';
+    inputEl.value = String(defaultValue || '');
+    modal.classList.add('open');
+    setTimeout(() => {{ inputEl.focus(); inputEl.select(); }}, 30);
+    const done = (val) => {{
+      modal.classList.remove('open');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      if (closeBtn) closeBtn.onclick = null;
+      inputEl.onkeydown = null;
+      resolve(val);
+    }};
+    okBtn.onclick = () => done(inputEl.value);
+    cancelBtn.onclick = () => done(null);
+    if (closeBtn) closeBtn.onclick = () => done(null);
+    inputEl.onkeydown = (ev) => {{
+      if (ev.key === 'Enter') {{ ev.preventDefault(); done(inputEl.value); }}
+      if (ev.key === 'Escape') {{ ev.preventDefault(); done(null); }}
+    }};
+  }});
 }}
 
 function deleteDocFromEl(el) {{
@@ -971,11 +1203,33 @@ function deleteDocFromEl(el) {{
   deleteDoc(el.dataset.docId || '', el.dataset.docTitle || '');
 }}
 async function deleteDoc(docId, title) {{
-  if (!confirm('Delete "' + title + '" and its rendered slides?')) return;
+  if (!docId) return;
+  const ok = await acadmessConfirm('Delete "' + title + '" and its rendered slides?', {{ title: 'Delete Document', confirmLabel: 'Delete' }});
+  if (!ok) return;
   const res = await fetch('/api/documents/' + docId, {{ method: 'DELETE' }});
   if (res.ok) location.reload();
-  else alert(await res.text());
+  else acadmessAlert(await friendlyHttpError(res, 'Could not delete this document.'), 'Delete failed');
 }}
+
+function refreshAppPage(btn) {{
+  if (btn) {{
+    btn.disabled = true;
+    btn.style.opacity = '0.6';
+    const svgEl = btn.querySelector('svg');
+    if (svgEl) {{
+      svgEl.style.transition = 'transform 0.5s ease';
+      svgEl.style.transform = 'rotate(360deg)';
+    }}
+  }}
+  location.reload();
+}}
+
+document.addEventListener('keydown', (e) => {{
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'r') {{
+    e.preventDefault();
+    refreshAppPage(document.getElementById('global-refresh-btn'));
+  }}
+}});
 
 async function copyMcpUrl() {{
   const el = document.getElementById('mcp-endpoint-url');

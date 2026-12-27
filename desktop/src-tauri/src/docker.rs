@@ -1,15 +1,31 @@
 use crate::env::{ensure_env_local, read_env_value, set_env_value};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
 static DOCKER_BIN_CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+static PULL_STATUS: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn set_pull_status(msg: Option<String>) {
+    let lock = PULL_STATUS.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = msg;
+    }
+}
+
+fn get_pull_status() -> Option<String> {
+    PULL_STATUS
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+}
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -38,6 +54,17 @@ pub struct SystemStatus {
     pub tunnel_url: Option<String>,
     pub services: Vec<ServiceHealth>,
     pub data_dir: String,
+    pub pull_status: Option<String>,
+    pub setup_complete: bool,
+    pub optional_warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InitialSetupInput {
+    pub deep_extraction: bool,
+    pub slide_rendering: bool,
+    pub reranker_enabled: bool,
+    pub workers_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,16 +79,45 @@ pub struct DesktopSettings {
     pub data_dir: String,
     pub deep_image_pulled: bool,
     pub libreoffice_image_pulled: bool,
+    pub optional_warning: Option<String>,
 }
 
 fn new_command(program: &str) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
+    let current_path = std::env::var("PATH").unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    {
+        let extra = "/Applications/Docker.app/Contents/Resources/bin:/usr/local/bin:/opt/homebrew/bin";
+        let merged = if current_path.is_empty() {
+            extra.to_string()
+        } else {
+            format!("{extra}:{current_path}")
+        };
+        cmd.env("PATH", merged);
+    }
     #[cfg(windows)]
     {
+        let extra = r"C:\Program Files\Docker\Docker\resources\bin;C:\ProgramData\DockerDesktop\version-bin";
+        let merged = if current_path.is_empty() {
+            extra.to_string()
+        } else {
+            format!("{extra};{current_path}")
+        };
+        cmd.env("PATH", merged);
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+fn anon_docker_config_dir() -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join("acadmess-docker-anon");
+    let _ = std::fs::create_dir_all(&dir);
+    let cfg = dir.join("config.json");
+    if !cfg.exists() {
+        let _ = std::fs::write(&cfg, "{}");
+    }
+    Some(dir)
 }
 
 pub fn resolve_docker_binary() -> Option<PathBuf> {
@@ -221,7 +277,14 @@ fn run_compose(data_dir: &Path, extra_args: &[&str]) -> Result<String, String> {
         args.push((*a).to_string());
     }
     let ram_gb = get_docker_ram_gb();
-    let workers = resolve_worker_count(ram_gb).to_string();
+    let workers_mode =
+        read_env_value(data_dir, "ACADMESS_WORKERS_MODE").unwrap_or_else(|| "auto".into());
+    let workers = match workers_mode.as_str() {
+        "1" => 1,
+        "2" => 2,
+        _ => resolve_worker_count(ram_gb),
+    }
+    .to_string();
 
     let out = new_command(&docker.to_string_lossy())
         .args(&args)
@@ -344,13 +407,17 @@ pub fn get_system_status(data_dir: &Path) -> SystemStatus {
 
     if docker_running {
         if let Some(docker) = docker_bin.as_deref() {
-            let targets = [
+            let render_enabled =
+                read_env_value(data_dir, "ACADMESS_RENDER_ENABLED").as_deref() == Some("true");
+            let mut targets = vec![
                 ("PostgreSQL", "acadmess-local-postgres"),
                 ("AcadMess App", "acadmess-local-app"),
                 ("Ingestion Worker", "acadmess-local-worker"),
                 ("MCP Gateway", "acadmess-local-mcp-gateway"),
-                ("LibreOffice", "acadmess-local-libreoffice"),
             ];
+            if render_enabled {
+                targets.push(("Slide Images", "acadmess-local-libreoffice"));
+            }
             let inspect_names = [
                 "acadmess-local-postgres",
                 "acadmess-local-app",
@@ -437,12 +504,220 @@ pub fn get_system_status(data_dir: &Path) -> SystemStatus {
         tunnel_url,
         services,
         data_dir: data_dir.to_string_lossy().to_string(),
+        pull_status: get_pull_status(),
+        setup_complete: read_env_value(data_dir, "ACADMESS_SETUP_COMPLETE")
+            .as_deref()
+            != Some("false"),
+        optional_warning: read_env_value(data_dir, "ACADMESS_OPTIONAL_WARNING"),
     }
+}
+
+fn required_images(data_dir: &Path) -> Vec<(&'static str, String)> {
+    let mut imgs = vec![
+        ("Database", "pgvector/pgvector:pg16".to_string()),
+        (
+            "App Engine",
+            read_env_value(data_dir, "ACADMESS_IMAGE")
+                .unwrap_or_else(|| "vi5ha1/acadmess:latest".to_string()),
+        ),
+        ("MCP Gateway", "nginx:stable-alpine".to_string()),
+    ];
+    if read_env_value(data_dir, "ACADMESS_DEEP_ENABLED").as_deref() == Some("true") {
+        let deep_img = read_env_value(data_dir, "ACADMESS_WORKER_IMAGE")
+            .unwrap_or_else(|| "vi5ha1/acadmess-deep:latest".to_string());
+        if !imgs.iter().any(|(_, existing)| existing == &deep_img) {
+            imgs.push(("Deep Extraction", deep_img));
+        }
+    }
+    if read_env_value(data_dir, "ACADMESS_RENDER_ENABLED").as_deref() == Some("true") {
+        let lo_img = read_env_value(data_dir, "ACADMESS_LIBREOFFICE_IMAGE")
+            .unwrap_or_else(|| "vi5ha1/acadmess-libreoffice:latest".to_string());
+        imgs.push(("Slide Images", lo_img));
+    }
+    imgs
+}
+
+fn pull_image_with_retries(
+    docker: &Path,
+    label: &str,
+    image: &str,
+    idx: usize,
+    total: usize,
+) -> Result<(), String> {
+    let mut last_err = String::new();
+    let mut use_anon_config = false;
+    for attempt in 1..=3 {
+        let prefix = if attempt == 1 {
+            format!("Downloading {label} ({idx}/{total})…")
+        } else {
+            format!("Retrying {label} download ({idx}/{total}, attempt {attempt}/3)…")
+        };
+        set_pull_status(Some(prefix.clone()));
+
+        let mut cmd = new_command(&docker.to_string_lossy());
+        cmd.args(["pull", image])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if use_anon_config {
+            if let Some(cfg_dir) = anon_docker_config_dir() {
+                cmd.env("DOCKER_CONFIG", cfg_dir);
+            }
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to start docker pull for {image}: {e}"))?;
+
+        let mut captured = Vec::new();
+        if let Some(stdout) = child.stdout.take() {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if trimmed.contains("Pulling") || trimmed.contains("Downloading") || trimmed.contains("Extracting") {
+                    set_pull_status(Some(format!("{prefix}")));
+                }
+                captured.push(trimmed.to_string());
+            }
+        }
+        let mut err_lines = Vec::new();
+        if let Some(stderr) = child.stderr.take() {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                err_lines.push(line.trim().to_string());
+            }
+        }
+        let status = child
+            .wait()
+            .map_err(|e| format!("docker pull wait failed for {image}: {e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        last_err = if !err_lines.is_empty() {
+            err_lines.join(" ")
+        } else {
+            captured.into_iter().rev().take(3).collect::<Vec<_>>().join(" ")
+        };
+        if last_err.contains("docker-credential") || last_err.contains("error getting credentials") {
+            use_anon_config = true;
+        }
+        if attempt < 3 {
+            thread::sleep(Duration::from_secs(2));
+        }
+    }
+    Err(format!(
+        "Could not download {image}. Check your internet connection and retry. ({last_err})"
+    ))
+}
+
+fn ensure_required_images(data_dir: &Path, docker: &Path, force_pull: bool) -> Result<(), String> {
+    let needed: Vec<(&'static str, String)> = required_images(data_dir)
+        .into_iter()
+        .filter(|(_, img)| force_pull || !docker_image_exists(docker, img))
+        .collect();
+    let total = needed.len();
+    let mut warnings: Vec<String> = Vec::new();
+    for (i, (label, img)) in needed.iter().enumerate() {
+        let is_optional = *label == "Deep Extraction" || *label == "Slide Images";
+        let res = pull_image_with_retries(docker, label, img, i + 1, total);
+        if let Err(err) = res {
+            if is_optional && !force_pull {
+                if *label == "Deep Extraction" {
+                    let _ = set_env_value(data_dir, "ACADMESS_DEEP_ENABLED", Some("false"));
+                    let _ = set_env_value(data_dir, "ACADMESS_WORKER_IMAGE", None);
+                    warnings.push(
+                        "Deep Extraction couldn't download yet — started in lightweight mode. Retry anytime in Settings.".to_string(),
+                    );
+                } else if *label == "Slide Images" {
+                    let _ = set_env_value(data_dir, "ACADMESS_RENDER_ENABLED", Some("false"));
+                    warnings.push(
+                        "Slide & Document Images couldn't download yet — started in lightweight mode. Retry anytime in Settings.".to_string(),
+                    );
+                }
+                continue;
+            }
+            set_pull_status(None);
+            return Err(err);
+        }
+    }
+    if !warnings.is_empty() {
+        let _ = set_env_value(
+            data_dir,
+            "ACADMESS_OPTIONAL_WARNING",
+            Some(&warnings.join(" ")),
+        );
+    } else {
+        let _ = set_env_value(data_dir, "ACADMESS_OPTIONAL_WARNING", None);
+    }
+    set_pull_status(None);
+    Ok(())
+}
+
+pub fn complete_initial_setup(
+    data_dir: &Path,
+    input: InitialSetupInput,
+) -> Result<(), String> {
+    ensure_env_local(data_dir)?;
+    let mode = match input.workers_mode.as_str() {
+        "1" => "1",
+        "2" => "2",
+        _ => "auto",
+    };
+    set_env_value(
+        data_dir,
+        "ACADMESS_DEEP_ENABLED",
+        Some(if input.deep_extraction { "true" } else { "false" }),
+    )?;
+    set_env_value(
+        data_dir,
+        "ACADMESS_WORKER_IMAGE",
+        if input.deep_extraction {
+            Some("vi5ha1/acadmess-deep:latest")
+        } else {
+            None
+        },
+    )?;
+    set_env_value(
+        data_dir,
+        "ACADMESS_RENDER_ENABLED",
+        Some(if input.slide_rendering { "true" } else { "false" }),
+    )?;
+    set_env_value(
+        data_dir,
+        "ACADMESS_RERANKER_ENABLED",
+        Some(if input.reranker_enabled { "true" } else { "false" }),
+    )?;
+    set_env_value(data_dir, "ACADMESS_WORKERS_MODE", Some(mode))?;
+    set_env_value(data_dir, "ACADMESS_OPTIONAL_WARNING", None)?;
+    set_env_value(data_dir, "ACADMESS_SETUP_COMPLETE", Some("true"))?;
+    Ok(())
+}
+
+pub fn reset_setup_wizard(data_dir: &Path) -> Result<(), String> {
+    ensure_env_local(data_dir)?;
+    set_env_value(data_dir, "ACADMESS_SETUP_COMPLETE", Some("false"))?;
+    Ok(())
+}
+
+pub fn clear_optional_warning(data_dir: &Path) -> Result<(), String> {
+    ensure_env_local(data_dir)?;
+    set_env_value(data_dir, "ACADMESS_OPTIONAL_WARNING", None)?;
+    Ok(())
+}
+
+pub fn repair_and_update_images(data_dir: &Path) -> Result<String, String> {
+    ensure_env_local(data_dir)?;
+    let docker = resolve_docker_binary().ok_or_else(|| "Docker CLI not found.".to_string())?;
+    if docker_info_snapshot(&docker).is_none() {
+        return Err("Docker Desktop is not running. Start it and try again.".to_string());
+    }
+    ensure_required_images(data_dir, &docker, true)?;
+    sync_postgres_and_start(data_dir)?;
+    Ok("All required images updated and services restarted.".to_string())
 }
 
 pub fn sync_postgres_and_start(data_dir: &Path) -> Result<(), String> {
     ensure_env_local(data_dir)?;
     let docker = resolve_docker_binary().ok_or_else(|| "Docker CLI not found.".to_string())?;
+
+    // Explicitly pre-pull any missing images with retries and live progress.
+    ensure_required_images(data_dir, &docker, false)?;
 
     // Start postgres first so we can sync DB password cleanly.
     run_compose(data_dir, &["up", "-d", "postgres"])?;
@@ -671,6 +946,7 @@ pub fn get_desktop_settings(data_dir: &Path) -> DesktopSettings {
         data_dir: data_dir.to_string_lossy().to_string(),
         deep_image_pulled,
         libreoffice_image_pulled,
+        optional_warning: read_env_value(data_dir, "ACADMESS_OPTIONAL_WARNING"),
     }
 }
 
@@ -819,12 +1095,46 @@ pub fn reclaim_disk_space(data_dir: &Path) -> Result<String, String> {
         .output()
         .map_err(|e| format!("Failed to prune Docker images: {e}"))?;
     let prune_out = String::from_utf8_lossy(&prune.stdout).trim().to_string();
+    let mut owned_notes: Vec<String> = notes.into_iter().map(|s| s.to_string()).collect();
     if !prune_out.is_empty() {
-        notes.push(Box::leak(prune_out.into_boxed_str()));
+        owned_notes.push(prune_out);
     }
-    if notes.is_empty() {
+    if owned_notes.is_empty() {
         Ok("No unused optional images or dangling layers to remove.".to_string())
     } else {
-        Ok(notes.join("\n"))
+        Ok(owned_notes.join("\n"))
     }
+}
+
+pub fn open_logs_dir(data_dir: &Path) -> Result<(), String> {
+    let logs = data_dir.join("logs");
+    let _ = std::fs::create_dir_all(&logs);
+    open_data_folder(&logs)
+}
+
+pub fn open_os_security_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        new_command("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Security")
+            .spawn()
+            .map_err(|e| format!("Failed to open Privacy & Security settings: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        new_command("cmd")
+            .args(["/C", "start", "", "ms-settings:windowsdefender"])
+            .spawn()
+            .map_err(|e| format!("Failed to open Windows Security: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        Err("Open your system security settings manually on Linux.".to_string())
+    }
+}
+
+pub fn open_docker_desktop_settings() -> Result<(), String> {
+    launch_docker_desktop()
 }
