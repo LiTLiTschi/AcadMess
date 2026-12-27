@@ -56,8 +56,8 @@ def _render_navbar(_is_authenticated: bool = False, *, public_site: bool = False
     return f"""
 <header class="lp-header" id="lp-header">
   <nav class="lp-nav lp-wrap" aria-label="Main navigation">
-    <a class="lp-brand" href="/" aria-label="Acadmess home">
-      <span class="lp-brand-mark">{icon_brand_logo(30)}</span><span>Acadmess</span>
+    <a class="lp-brand" href="/" aria-label="AcadMess home">
+      <span class="lp-brand-mark">{icon_brand_logo(30)}</span><span>AcadMess</span>
     </a>
     <button class="lp-mobile-toggle" type="button" aria-label="Open navigation menu"
       aria-expanded="false" aria-controls="lp-navigation" id="lp-menu-toggle">
@@ -90,12 +90,12 @@ def _render_hero(_is_authenticated: bool = False, *, public_site: bool = False) 
         <div class="lp-hero-actions" data-reveal>{primary}<a class="lp-button lp-button-quiet" href="#how-it-works">See How It Works</a></div>
         <div class="lp-compat" data-reveal><span class="lp-compat-label">Connect your study library to</span>{compatibility}</div>
       </div>
-      <div class="lp-hero-art" data-reveal="from-right" aria-label="Acadmess workspace and source retrieval preview">
+      <div class="lp-hero-art" data-reveal="from-right" aria-label="AcadMess workspace and source retrieval preview">
         <span class="lp-orb lp-orb-one"></span><span class="lp-orb lp-orb-two"></span>
         <div class="lp-floating-note lp-float-upload">{icon_file()} Your course materials, organized</div>
         <div class="lp-workspace-preview">
           <aside class="lp-preview-sidebar" aria-label="Workspace preview navigation">
-            <div class="lp-mini-brand"><span class="lp-mini-mark">{icon_brand_logo(18)}</span>Acadmess</div>
+            <div class="lp-mini-brand"><span class="lp-mini-mark">{icon_brand_logo(18)}</span>AcadMess</div>
             <div class="lp-side-label">Workspace</div>
             <div class="lp-side-item active">{icon_layers(13)} Subjects</div>
             <div class="lp-side-item">{icon_file(13)} Materials</div>
@@ -199,7 +199,7 @@ def _render_stage_visual(stage: int) -> str:
           <div class="lp-connect-apps"><div class="lp-connect-app">ChatGPT</div><div class="lp-connect-app">Claude</div></div>
           <div class="lp-connected"><strong>{icon_check_circle(14)} Connected · Structured context available</strong>
           <span>CSET334 · Process Management · Slide 12<br>Source references travel with retrieved material.</span></div></div>"""
-    return f'<div class="lp-demo-window"><div class="lp-demo-bar"><i class="lp-demo-dot"></i><i class="lp-demo-dot"></i><i class="lp-demo-dot"></i><span class="lp-demo-title">Acadmess workspace</span></div>{content}</div>'
+    return f'<div class="lp-demo-window"><div class="lp-demo-bar"><i class="lp-demo-dot"></i><i class="lp-demo-dot"></i><i class="lp-demo-dot"></i><span class="lp-demo-title">AcadMess workspace</span></div>{content}</div>'
 
 
 def _render_how_it_works() -> str:
@@ -207,7 +207,7 @@ def _render_how_it_works() -> str:
         (
             "Upload",
             "Bring your course materials together",
-            "Add a batch of lecture PDFs, PowerPoint slides, and Word documents. Acadmess extracts their content and prepares them for your library.",
+            "Add a batch of lecture PDFs, PowerPoint slides, and Word documents. AcadMess extracts their content and prepares them for your library.",
             (
                 "PDF, PPTX, and DOCX batch uploads",
                 "Draft queue preview before publishing",
@@ -270,7 +270,7 @@ def _render_how_it_works() -> str:
               <h2 id="how-title" data-reveal>From course files to useful context.</h2>
               <p class="lp-section-intro" data-reveal>Set up your academic library once. Keep it organized, then connect the tools that help you study.</p>
             </div></div>
-            <div class="lp-step-tabs" role="group" aria-label="How Acadmess works" data-reveal-group>
+            <div class="lp-step-tabs" role="group" aria-label="How AcadMess works" data-reveal-group>
               <span class="lp-step-track" aria-hidden="true"><span class="lp-step-progress" id="lp-step-progress"></span></span>
               {"".join(tabs)}
             </div>
@@ -325,7 +325,7 @@ def _render_capabilities() -> str:
             "MCP Integration",
             "Connect ChatGPT, Claude, and other compatible MCP clients to course context.",
             """<div class="lp-cap-mcp-demo"><div class="lp-cap-mcp-core"><span class="lp-cap-mcp-mark">A</span>
-              <strong>Acadmess</strong><small>Course context</small></div>
+              <strong>AcadMess</strong><small>Course context</small></div>
               <span class="lp-cap-mcp-branch" aria-hidden="true"><i></i><i></i></span>
               <div class="lp-cap-mcp-clients"><span class="lp-cap-client chatgpt"><b aria-hidden="true">✳</b> ChatGPT</span>
                 <span class="lp-cap-client claude"><b aria-hidden="true">✳</b> Claude</span>
@@ -365,7 +365,7 @@ def _render_capabilities() -> str:
         <p data-reveal>Organize course materials into useful context, then bring the relevant sources to the AI tools you use.</p>
       </div>
       <div class="lp-cap-experience">
-        <div class="lp-cap-selector" role="group" aria-label="Acadmess capabilities">
+        <div class="lp-cap-selector" role="group" aria-label="AcadMess capabilities">
           {options}
         </div>
         <div class="lp-cap-stage">{panels}</div>
@@ -413,10 +413,10 @@ def _render_about() -> str:
         <span class="lp-orbit-tag top">{icon_sparkles()} AI, with your course context</span>
         <span class="lp-orbit-tag bottom">{icon_check_circle()} Your sources stay visible</span>
       </div>
-      <div class="lp-about-copy" data-reveal-group><span class="lp-kicker">Why Acadmess</span>
+      <div class="lp-about-copy" data-reveal-group><span class="lp-kicker">Why AcadMess</span>
         <h2 id="about-title" data-reveal>Making academic knowledge more accessible to AI.</h2>
-        <p class="lp-about-mission" data-reveal>Acadmess helps organize academic materials into a structured knowledge base that external AI tools can use with relevant course context and source references.</p>
-        <p data-reveal>Keep the study tools you prefer. Acadmess gives them a clearer way to work with the materials, structure, and references that belong to your courses.</p>
+        <p class="lp-about-mission" data-reveal>AcadMess helps organize academic materials into a structured knowledge base that external AI tools can use with relevant course context and source references.</p>
+        <p data-reveal>Keep the study tools you prefer. AcadMess gives them a clearer way to work with the materials, structure, and references that belong to your courses.</p>
       </div>
     </div>
   </section>"""
@@ -428,8 +428,8 @@ def _render_contribute_and_contact() -> str:
     <div class="lp-wrap">
       <div class="lp-split-grid">
         <article class="lp-open-card" data-reveal="from-left"><span class="lp-kicker">Open source</span>
-          <h2 id="contribute-title">Help make Acadmess better.</h2>
-          <p>Found a bug or have an idea to improve Acadmess? Open an issue on GitHub. Contributions and feedback are welcome.</p>
+          <h2 id="contribute-title">Help make AcadMess better.</h2>
+          <p>Found a bug or have an idea to improve AcadMess? Open an issue on GitHub. Contributions and feedback are welcome.</p>
           <div class="lp-action-links">
             <a class="lp-action-link" href="{GITHUB_REPO}" target="_blank" rel="noopener noreferrer">{icon_github(16)} View GitHub Repository</a>
             <a class="lp-action-link" href="{GITHUB_NEW_ISSUE}" target="_blank" rel="noopener noreferrer">{icon_message_square(16)} Report a Bug</a>
@@ -608,7 +608,7 @@ def _render_footer(*, public_site: bool = False) -> str:
         (
             "Resources",
             (
-                ("About Acadmess", "#about"),
+                ("About AcadMess", "#about"),
                 ("Contact", "#contact"),
                 ("GitHub Issues", GITHUB_ISSUES),
             ),
@@ -636,9 +636,9 @@ def _render_footer(*, public_site: bool = False) -> str:
   </main>
   <footer class="lp-footer"><div class="lp-wrap">
     <div class="lp-footer-top"><div class="lp-footer-brand"><a class="lp-brand" href="/">
-      <span class="lp-brand-mark">{icon_brand_logo(30)}</span><span>Acadmess</span></a>
+      <span class="lp-brand-mark">{icon_brand_logo(30)}</span><span>AcadMess</span></a>
       <p>Your academic materials, organized for the AI tools you use.</p></div>{columns}
-    </div><div class="lp-footer-bottom"><span>&copy; Acadmess. Open source academic knowledge tools.</span>
+    </div><div class="lp-footer-bottom"><span>&copy; AcadMess. Open source academic knowledge tools.</span>
       <a href="{GITHUB_REPO}" target="_blank" rel="noopener noreferrer">{icon_github(15)} GitHub</a>
     </div>
   </div></footer>"""
@@ -949,7 +949,7 @@ def _render_landing_page(
         '<meta name="description" content="Organize your academic materials and connect them to ChatGPT, Claude, and other MCP clients with course context and source references." />'
         '<meta name="theme-color" content="#ffffff" />'
         f'<link rel="icon" type="image/png" href="{brand_logo_data_uri()}" />'
-        "<title>Acadmess — Your study materials. Every AI. One knowledge base.</title>"
+        "<title>AcadMess</title>"
         f"<style>{LANDING_STYLES}</style></head><body>"
         + _render_navbar(is_authenticated, public_site=public_site)
         + _render_hero(is_authenticated, public_site=public_site)
