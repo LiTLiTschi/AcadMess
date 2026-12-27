@@ -192,6 +192,16 @@ def _render_subject_cards(
   </div>"""
         doc_word = "document" if len(s_docs) == 1 else "documents"
         blob = f"{s.code} {s.name} {s.term or ''}".lower()
+        subj_del_btn = (
+            f'<button type="button" class="icon-btn btn-quiet-danger" '
+            f'title="Delete subject" aria-label="Delete {esc(s.code)}" '
+            f'data-subject-id="{s.id}" '
+            f'data-subject-label="{esc(s.code + " — " + s.name)}" '
+            f'data-doc-count="{len(s_docs)}" '
+            f'onclick="deleteSubjectFromEl(this)">{icon_trash(15)}</button>'
+            if ctx.can_edit_courses
+            else ""
+        )
         cards.append(
             f"""
 <div class="subject-card search-item" data-search="{esc(blob)}">
@@ -206,7 +216,10 @@ def _render_subject_cards(
   </div>
   <div class="subj-foot">
     <span style="font-size:0.78rem;color:var(--muted);">{esc(s.term or '')}</span>
-    <a class="btn btn-outline btn-sm" href="/ui/subjects/{s.id}">Open &rarr;</a>
+    <div style="display:inline-flex;align-items:center;gap:6px;">
+      {subj_del_btn}
+      <a class="btn btn-outline btn-sm" href="/ui/subjects/{s.id}">Open &rarr;</a>
+    </div>
   </div>
   {course_publish_controls}
 </div>"""
@@ -507,6 +520,31 @@ def _render_materials_card(
 _MATERIALS_FILTER_JS = """
 let activeMatFilter = document.querySelector('#mat-type-pills .seg-pill.active')?.dataset.matFilter || 'all';
 const isServerPaged = Boolean(document.getElementById('mat-type-pills')?.dataset.serverPaged);
+
+async function deleteSubjectFromEl(button) {
+  const id = button.dataset.subjectId;
+  const label = button.dataset.subjectLabel || 'this subject';
+  const count = Number(button.dataset.docCount || '0');
+  const redirectTo = button.dataset.redirect || '';
+  if (!id) return;
+  const docNote = count > 0
+    ? ` and all ${count} document${count === 1 ? '' : 's'} inside it`
+    : '';
+  const ok = await acadmessConfirm(
+    `Delete "${label}"${docNote}? This cannot be undone.`,
+    { title: 'Delete Subject', confirmLabel: 'Delete Subject' }
+  );
+  if (!ok) return;
+  button.disabled = true;
+  const res = await fetch('/api/subjects/' + id, { method: 'DELETE' });
+  if (res.ok) {
+    if (redirectTo) window.location.href = redirectTo;
+    else location.reload();
+  } else {
+    button.disabled = false;
+    acadmessAlert(await friendlyHttpError(res, 'Could not delete subject.'), 'Delete failed');
+  }
+}
 
 async function toggleSubjectPublished(button) {
   const docIds = JSON.parse(button.dataset.documentIds || '[]');

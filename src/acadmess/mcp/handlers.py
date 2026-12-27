@@ -13,12 +13,21 @@ from sqlalchemy.orm import Session, selectinload
 from acadmess.auth.policy import AccessDeniedError
 from acadmess.auth.scope import AccessScope
 from acadmess.db.models import (
+    Chunk,
     CourseUnit,
     Document,
     Page,
     QuickDocument,
     QuickPage,
     VisualAsset,
+)
+from acadmess.ingestion.topic_index import (
+    BOOK_PAGE_THRESHOLD,
+    DEFAULT_COURSE_OUTLINE_CHAR_BUDGET,
+    TOPICS_VERSION,
+    extract_document_topics,
+    format_topic_line,
+    select_topics_for_course_view,
 )
 from acadmess.retrieval.context import ContextService
 from acadmess.retrieval.models import PageContext
@@ -193,10 +202,21 @@ class AcademicToolHandler:
             return result
 
     def get_course_outline(
-        self, *, subject: str, scope: AccessScope | None = None
+        self,
+        *,
+        subject: str,
+        document_id: str | None = None,
+        detail: Literal["topics", "pages"] = "topics",
+        start_page: int | None = None,
+        end_page: int | None = None,
+        scope: AccessScope | None = None,
     ) -> dict[str, Any]:
         active_scope = self._active_scope(scope)
         subj_uuid = _parse_uuid(subject)
+        target_doc_uuid = _parse_uuid(document_id) if document_id else None
+        if document_id and target_doc_uuid is None:
+            raise ValueError(f"Invalid document_id: {document_id!r}.")
+
         with self.session_provider() as session:
             outline = self.context_service.get_course_outline(
                 session,
@@ -204,7 +224,201 @@ class AcademicToolHandler:
                 subject_code=None if subj_uuid else subject,
                 scope=active_scope,
             )
-            return outline.model_dump(mode="json")
+            if target_doc_uuid is None and detail == "pages":
+                # Keep course-wide calls bounded so an LLM can never dump 40k+ tokens of page
+                # UUIDs at once. Return the full compact topic index with clear drill-down
+                # guidance so zero information is lost for any document the LLM wants to inspect.
+                detail_guard_note = (
+                    "To protect answer quality and context space, course-wide page listings are "
+                    "scoped per document. Pick the relevant document_id below and call "
+                    "get_course_outline(subject, document_id=..., detail='pages', "
+                    "start_page=..., end_page=...) for exact page IDs and visual/equation flags."
+                )
+            else:
+                detail_guard_note = None
+
+            doc_ids = [
+                d.document_id for u in outline.units for d in u.documents
+            ]
+            if target_doc_uuid is not None:
+                match_unit = None
+                match_doc = None
+                for u in outline.units:
+                    for d in u.documents:
+                        if d.document_id == target_doc_uuid:
+                            match_unit = u
+                            match_doc = d
+                            break
+                    if match_doc is not None:
+                        break
+                if match_doc is None or match_unit is None:
+                    raise ValueError(
+                        f"Document {document_id} not found in subject {outline.code}."
+                    )
+                if detail == "topics":
+                    topics = self._load_doc_topics(session, match_doc.document_id)
+                    if match_doc.total_pages > BOOK_PAGE_THRESHOLD or len(topics) > 14:
+                        return {
+                            "subject_id": str(outline.subject_id),
+                            "code": outline.code,
+                            "name": outline.name,
+                            "detail": "topics",
+                            "document_id": str(match_doc.document_id),
+                            "unit_order": match_unit.unit_order,
+                            "unit_title": match_unit.title,
+                            "title": match_doc.title,
+                            "doc_type": match_doc.doc_type,
+                            "total_pages": match_doc.total_pages,
+                            "topics": [
+                                ("[main] " if t.get("level") == 1 else "") + format_topic_line(t)
+                                for t in topics
+                            ],
+                            "hint": (
+                                "Pass detail='pages' with start_page/end_page to inspect "
+                                "page IDs and visual flags for a specific section."
+                            ),
+                        }
+                pages_out = [
+                    p.model_dump(mode="json")
+                    for p in match_doc.pages
+                    if (start_page is None or p.page_number >= start_page)
+                    and (end_page is None or p.page_number <= end_page)
+                ]
+                return {
+                    "subject_id": str(outline.subject_id),
+                    "code": outline.code,
+                    "name": outline.name,
+                    "detail": "pages",
+                    "document_id": str(match_doc.document_id),
+                    "unit_order": match_unit.unit_order,
+                    "unit_title": match_unit.title,
+                    "title": match_doc.title,
+                    "doc_type": match_doc.doc_type,
+                    "total_pages": match_doc.total_pages,
+                    "pages": pages_out,
+                }
+
+            # Default compact course view: units -> documents -> Topic Index strings.
+            topics_by_doc = self._load_topics_map(session, doc_ids)
+            total_docs = max(1, len(doc_ids))
+            per_doc_budget = max(220, DEFAULT_COURSE_OUTLINE_CHAR_BUDGET // total_docs)
+            any_truncated = False
+            units_out: list[dict[str, Any]] = []
+            for u in outline.units:
+                docs_out: list[dict[str, Any]] = []
+                for d in u.documents:
+                    raw_topics = topics_by_doc.get(d.document_id, [])
+                    lines, hidden = select_topics_for_course_view(
+                        raw_topics,
+                        total_pages=d.total_pages,
+                        char_limit=per_doc_budget,
+                    )
+                    doc_entry: dict[str, Any] = {
+                        "document_id": str(d.document_id),
+                        "doc_order": d.doc_order,
+                        "title": d.title,
+                        "doc_type": d.doc_type,
+                        "total_pages": d.total_pages,
+                        "topics": lines,
+                    }
+                    if hidden > 0:
+                        doc_entry["more_topics"] = hidden
+                        any_truncated = True
+                    docs_out.append(doc_entry)
+                units_out.append(
+                    {
+                        "unit_id": str(u.unit_id) if u.unit_id else None,
+                        "unit_order": u.unit_order,
+                        "title": u.title,
+                        "summary": u.summary,
+                        "documents": docs_out,
+                    }
+                )
+            hint = (
+                detail_guard_note
+                or (
+                    "Compact topic index. Pass document_id to drill into one document's "
+                    "full topics (books) or page list (decks) with exact page IDs and flags."
+                )
+            )
+            if any_truncated and not detail_guard_note:
+                hint = (
+                    "Some large documents show chapter/top topics only (`more_topics`). "
+                    "Pass document_id to expand a document's full topics or pages."
+                )
+            return {
+                "subject_id": str(outline.subject_id),
+                "code": outline.code,
+                "name": outline.name,
+                "term": outline.term,
+                "description": outline.description,
+                "detail": "topics",
+                "units": units_out,
+                "hint": hint,
+            }
+
+    @staticmethod
+    def _load_doc_topics(session: Session, doc_id: uuid.UUID) -> list[dict[str, Any]]:
+        return AcademicToolHandler._load_topics_map(session, [doc_id]).get(doc_id, [])
+
+    @staticmethod
+    def _load_topics_map(
+        session: Session, doc_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[dict[str, Any]]]:
+        if not doc_ids:
+            return {}
+        docs = list(
+            session.scalars(
+                select(Document).where(Document.id.in_(doc_ids))
+            ).all()
+        )
+        uncached_ids = [
+            d.id
+            for d in docs
+            if not (
+                isinstance(d.metadata_json, dict)
+                and d.metadata_json.get("topics_version") == TOPICS_VERSION
+                and isinstance(d.metadata_json.get("topics"), list)
+            )
+        ]
+        pages_by_doc: dict[uuid.UUID, list[Page]] = {}
+        chunk_types_by_doc: dict[uuid.UUID, dict[int, set[str]]] = {}
+        if uncached_ids:
+            rows = session.scalars(
+                select(Page)
+                .where(Page.document_id.in_(uncached_ids))
+                .order_by(Page.document_id, Page.page_number)
+            ).all()
+            for p in rows:
+                pages_by_doc.setdefault(p.document_id, []).append(p)
+            c_rows = session.execute(
+                select(Chunk.document_id, Page.page_number, Chunk.chunk_type)
+                .join(Page, Chunk.page_id == Page.id)
+                .where(Chunk.document_id.in_(uncached_ids))
+            ).all()
+            for d_id, p_num, c_type in c_rows:
+                chunk_types_by_doc.setdefault(d_id, {}).setdefault(int(p_num), set()).add(
+                    str(c_type)
+                )
+
+        out: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for d in docs:
+            meta = d.metadata_json if isinstance(d.metadata_json, dict) else {}
+            if (
+                meta.get("topics_version") == TOPICS_VERSION
+                and isinstance(meta.get("topics"), list)
+            ):
+                out[d.id] = meta["topics"]
+            else:
+                pdf_toc = meta.get("pdf_toc")
+                out[d.id] = extract_document_topics(
+                    pages_by_doc.get(d.id, []),
+                    chunk_types_by_page=chunk_types_by_doc.get(d.id),
+                    doc_title=d.title or "",
+                    source_filename=d.source_filename or "",
+                    pdf_toc=pdf_toc if isinstance(pdf_toc, list) else None,
+                )
+        return out
 
     def _find_matching_quick_docs(
         self,

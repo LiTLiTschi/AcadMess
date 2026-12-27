@@ -1,6 +1,10 @@
 """Workspace-scoped REST endpoints for subjects, curriculum, units, and outlines."""
 
-from fastapi import APIRouter, HTTPException, status
+import uuid
+
+from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from acadmess.api.deps import PortalApiDep
 from acadmess.api.schemas import (
@@ -10,6 +14,7 @@ from acadmess.api.schemas import (
     UnitOut,
 )
 from acadmess.auth.scope import AccessScope
+from acadmess.db.models import Document, Page, Subject
 from acadmess.retrieval.models import CourseOutline
 
 router = APIRouter(prefix="/api", tags=["courses"])
@@ -158,3 +163,51 @@ def get_course_outline(
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.delete("/subjects/{subject_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_subject(
+    subject_id: uuid.UUID,
+    ctx: PortalApiDep,
+) -> Response:
+    if not ctx.can_edit_courses:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Instructor, owner, or admin privileges required to delete subjects.",
+        )
+    storage = ctx.container.get_storage()
+    keys_to_delete: list[str] = []
+    with ctx.container.session_provider() as session:
+        subj = session.scalar(
+            select(Subject)
+            .options(
+                selectinload(Subject.documents)
+                .selectinload(Document.pages)
+                .selectinload(Page.visual_assets)
+            )
+            .where(Subject.id == subject_id)
+        )
+        if subj is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Subject {subject_id} not found.",
+            )
+        ctx.assert_subject_access(subj, write=True)
+        for doc in subj.documents:
+            if doc.source_storage_key:
+                keys_to_delete.append(doc.source_storage_key)
+            for page in doc.pages:
+                if page.rendered_image_key:
+                    keys_to_delete.append(page.rendered_image_key)
+                for asset in page.visual_assets:
+                    if asset.image_storage_key:
+                        keys_to_delete.append(asset.image_storage_key)
+        session.delete(subj)
+        session.flush()
+
+    for key in keys_to_delete:
+        try:
+            storage.delete(key)
+        except ValueError:
+            pass
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

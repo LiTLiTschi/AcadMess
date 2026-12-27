@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from acadmess.api.deps import PortalUiDep
 from acadmess.api.ui.components import esc, render_app_shell
 from acadmess.api.ui.data import PortalSnapshot, is_doc_published, load_portal_snapshot
-from acadmess.api.ui.icons import icon_book, icon_upload
+from acadmess.api.ui.icons import icon_book, icon_trash, icon_upload
 from acadmess.api.ui.pages_portal import _MATERIALS_FILTER_JS, _render_materials_card
 from acadmess.api.ui.security import json_for_html_script
 from acadmess.db.models import CourseUnit, Document, Subject
@@ -110,6 +110,15 @@ def subject_detail_page(
             f'data-university="{esc(subj.university)}" '
             f'onclick="openUploadModalFromEl(this)">'
             f"{icon_upload(15)}<span>Upload</span></button>"
+        )
+        actions.append(
+            f'<button type="button" class="btn btn-danger" '
+            f'data-subject-id="{subj.id}" '
+            f'data-subject-label="{esc(subj.code + " — " + subj.name)}" '
+            f'data-doc-count="{len(subj_docs)}" '
+            f'data-redirect="/app" '
+            f'onclick="deleteSubjectFromEl(this)">'
+            f"{icon_trash(15)}<span>Delete Subject</span></button>"
         )
     actions.append('<a class="btn btn-outline" href="/app">&larr; Library</a>')
 

@@ -17,6 +17,7 @@ from acadmess.api.ui.data import (
 )
 from acadmess.api.ui.icons import icon_check
 from acadmess.db.models import Document, IngestionJob, Page
+from acadmess.ingestion.topic_index import get_or_compute_document_topics
 
 router = APIRouter(tags=["inspector-ui"])
 
@@ -157,11 +158,118 @@ def slide_inspector(
             )
 
         sorted_pages = sorted(doc.pages, key=lambda p: p.page_number)
-        jump_links = "".join(
-            f"<a class='btn btn-outline btn-sm' href='#page-{p.page_number}'>"
-            f"Slide {p.page_number}</a>"
+        topics = get_or_compute_document_topics(doc)
+        main_count = sum(1 for t in topics if int(t.get("level") or 2) == 1)
+        has_chapters = 0 < main_count < len(topics)
+        slide_options_html = "".join(
+            (
+                f"<option value='{p.page_number}'>"
+                f"Slide {p.page_number}"
+                + (
+                    f" — {esc((p.slide_title or '').strip()[:56])}"
+                    if (p.slide_title or "").strip()
+                    else ""
+                )
+                + "</option>"
+            )
             for p in sorted_pages
         )
+
+        if topics:
+            index_rows_html = []
+            for idx, topic in enumerate(topics, 1):
+                t_title = str(topic.get("title") or "").strip()
+                t_pages = str(topic.get("pages") or "").strip()
+                first_page = int(topic.get("first_page") or 1)
+                t_flags = topic.get("flags") or []
+                t_level = int(topic.get("level") or 2)
+                row_cls = "book-index-row"
+                if has_chapters:
+                    row_cls += " is-chapter" if t_level == 1 else " is-subtopic"
+                li_hidden = " hidden" if (has_chapters and t_level != 1) else ""
+                flags_html = (
+                    "<span class='book-index-flags'>"
+                    + "".join(
+                        f"<span class='book-index-flag'>{esc(str(f))}</span>"
+                        for f in t_flags
+                    )
+                    + "</span>"
+                    if t_flags
+                    else ""
+                )
+                index_rows_html.append(
+                    f"<li data-topic-level='{t_level}'{li_hidden}>"
+                    f"<button type='button' class='{row_cls}' "
+                    f"data-jump-page='{first_page}' "
+                    f"data-topic-text='{esc(t_title.lower())}'>"
+                    f"<span class='book-index-num'>{idx:02d}</span>"
+                    f"<span class='book-index-label'>{esc(t_title)}</span>"
+                    f"{flags_html}"
+                    f"<span class='book-index-leader' aria-hidden='true'></span>"
+                    f"<span class='book-index-page'>{esc(t_pages or f'p. {first_page}')}</span>"
+                    f"</button></li>"
+                )
+            topic_toggle_html = (
+                "<div class='book-index-toggle' role='group' aria-label='Topic scope'>"
+                f"<button type='button' class='book-index-toggle-btn is-active' "
+                f"data-index-mode='main'>Main ({main_count})</button>"
+                f"<button type='button' class='book-index-toggle-btn' "
+                f"data-index-mode='all'>All ({len(topics)})</button>"
+                "</div>"
+                if has_chapters
+                else ""
+            )
+            topic_filter_html = (
+                "<input type='search' class='book-index-search' id='topic-index-filter' "
+                "placeholder='Filter all topics in this document…' aria-label='Filter topics' />"
+                if len(topics) > 10
+                else ""
+            )
+            index_body_html = (
+                f"{topic_filter_html}"
+                f"<ol class='book-index-list' id='book-index-list'>"
+                f"{''.join(index_rows_html)}</ol>"
+            )
+        else:
+            topic_toggle_html = ""
+            first_btn = (
+                "<button type='button' class='btn btn-primary btn-sm' "
+                "onclick='openSlideTab(1)'>Open Slide 1 &rarr;</button>"
+                if sorted_pages
+                else ""
+            )
+            index_body_html = (
+                "<div style='text-align:center;padding:24px 0;color:#6b6355;'>"
+                "<p style='margin:0 0 12px;'>No structured headings were detected in this "
+                "document yet.</p>"
+                f"{first_btn}</div>"
+            )
+
+        meta_topics = (
+            f"{main_count} main &middot; {len(topics)} total headings"
+            if has_chapters
+            else f"{len(topics)} topic{'' if len(topics) == 1 else 's'}"
+        )
+        index_panel_html = f"""
+<section class="book-index-sheet" aria-label="Document Topic Index">
+  <header class="book-index-header">
+    <span class="book-index-kicker">Table of Contents &amp; Index</span>
+    <h2 class="book-index-title">{esc(doc.title)}</h2>
+    <div class="book-index-meta">
+      {esc(doc.subject.code)} &middot; {doc.total_pages} page{'' if doc.total_pages == 1 else 's'}
+      &middot; {meta_topics}
+    </div>
+    {topic_toggle_html}
+  </header>
+  {index_body_html}
+  <footer class="book-index-foot">
+    <span>Click any topic to jump straight to that slide.</span>
+    <button type="button" class="btn btn-outline btn-sm"
+      onclick="openSlideTab({sorted_pages[0].page_number if sorted_pages else 1})">
+      Browse Slides &rarr;
+    </button>
+  </footer>
+</section>"""
 
         page_cards: list[str] = []
         for page in sorted_pages:
@@ -216,7 +324,8 @@ def slide_inspector(
 
             page_cards.append(
                 f"""
-<div class="card card-pad" id="page-{page.page_number}">
+<div class="card card-pad slide-card" id="page-{page.page_number}"
+  data-page-number="{page.page_number}">
   <div style="margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
     {''.join(badges)}
     <strong>{esc(page.slide_title or f'Page {page.page_number}')}</strong>
@@ -245,12 +354,17 @@ def slide_inspector(
         )
     )
     body_html = f"""
-<div style="font-size:0.83rem;color:var(--muted);margin-bottom:10px;">
-  <a href="/app" style="color:var(--accent);font-weight:600;">Library</a>
-  <span> / </span>
-  <a href="/ui/subjects/{doc.subject_id}" style="color:var(--accent);font-weight:600;">
-    {esc(doc.subject.code)}</a>
-  <span> / {esc(doc.title)}</span>
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+  <a class="btn btn-outline btn-sm" href="/ui/subjects/{doc.subject_id}">
+    &larr; Back to Subject
+  </a>
+  <div style="font-size:0.83rem;color:var(--muted);">
+    <a href="/app" style="color:var(--accent);font-weight:600;">Library</a>
+    <span> / </span>
+    <a href="/ui/subjects/{doc.subject_id}" style="color:var(--accent);font-weight:600;">
+      {esc(doc.subject.code)}</a>
+    <span> / {esc(doc.title)}</span>
+  </div>
 </div>
 <div class="card card-pad">
   <div class="hero-row" style="margin-bottom:12px;">
@@ -268,13 +382,45 @@ def slide_inspector(
       {pub_btn_html}
       <button type="button" class="btn btn-outline" id="reprocess-btn">Reprocess Document</button>
       <button type="button" class="btn btn-danger" id="delete-doc-btn">Delete</button>
-      <a class="btn btn-outline" href="/ui/subjects/{doc.subject_id}">&larr; Back to Subject</a>
     </div>
   </div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;">{jump_links}</div>
+  <div class="doc-tabs" role="tablist" aria-label="Document views">
+    <button type="button" class="doc-tab is-active" role="tab" aria-selected="true"
+      data-doc-tab="index">Index <span class="doc-tab-count">{len(topics)}</span></button>
+    <button type="button" class="doc-tab" role="tab" aria-selected="false"
+      data-doc-tab="slides">Slides <span class="doc-tab-count">{len(sorted_pages)}</span></button>
+    <button type="button" class="doc-tab" role="tab" aria-selected="false"
+      data-doc-tab="versions">Versions <span class="doc-tab-count">{len(versions)}</span></button>
+  </div>
 </div>
 {status_alert_html}
 
+<div class="doc-pane" data-doc-pane="index">
+  {index_panel_html}
+</div>
+
+<div class="doc-pane" data-doc-pane="slides" hidden>
+  <div class="slide-picker-bar">
+    <button type="button" class="btn btn-outline btn-sm" id="slide-prev-btn">&larr; Prev</button>
+    <label for="slide-select" style="font-size:0.84rem;font-weight:650;color:var(--muted);">
+      Jump to slide
+    </label>
+    <select id="slide-select" class="slide-picker-select" aria-label="Jump to slide">
+      {slide_options_html}
+    </select>
+    <button type="button" class="btn btn-outline btn-sm" id="slide-next-btn">Next &rarr;</button>
+    <span style="margin-left:auto;font-size:0.8rem;color:var(--muted);">
+      {len(sorted_pages)} slide{'' if len(sorted_pages) == 1 else 's'}
+    </span>
+  </div>
+  {
+      ''.join(page_cards)
+      if page_cards
+      else "<div class='card card-pad'>No pages extracted yet.</div>"
+  }
+</div>
+
+<div class="doc-pane" data-doc-pane="versions" hidden>
 <div class="grid-2" style="margin-bottom:18px;">
   <div class="card card-pad" style="margin-bottom:0;overflow-x:auto;">
     <h3 class="section-title" style="margin-bottom:10px;">Version History &amp; Rollback</h3>
@@ -311,8 +457,7 @@ def slide_inspector(
     </form>
   </div>
 </div>
-
-{''.join(page_cards)}
+</div>
 """
 
     inspector_js = f"""
@@ -418,7 +563,120 @@ document.getElementById('new-version-form')?.addEventListener('submit', async (e
     msg.classList.add('err');
     msg.textContent = await friendlyHttpError(res, 'Could not upload new version.');
   }}
-}});"""
+}});
+
+const docTabs = Array.from(document.querySelectorAll('[data-doc-tab]'));
+const docPanes = Array.from(document.querySelectorAll('[data-doc-pane]'));
+const slideSelect = document.getElementById('slide-select');
+const slideCards = Array.from(document.querySelectorAll('.slide-card'));
+const slidePrevBtn = document.getElementById('slide-prev-btn');
+const slideNextBtn = document.getElementById('slide-next-btn');
+
+function setDocTab(name) {{
+  docTabs.forEach((b) => {{
+    const active = b.dataset.docTab === name;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-selected', String(active));
+  }});
+  docPanes.forEach((p) => {{
+    p.hidden = p.dataset.docPane !== name;
+  }});
+  if (
+    name !== 'slides'
+    && window.location.hash
+    && window.location.hash.startsWith('#page-')
+    && window.history
+    && window.history.replaceState
+  ) {{
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }}
+}}
+
+function showSlideNumber(num, scrollIntoView, updateHash = true) {{
+  if (!slideCards.length) return;
+  const pageNums = slideCards.map((c) => Number(c.dataset.pageNumber));
+  let target = Number(num);
+  if (!pageNums.includes(target)) target = pageNums[0];
+  if (slideSelect) slideSelect.value = String(target);
+  const idx = pageNums.indexOf(target);
+  if (slidePrevBtn) slidePrevBtn.disabled = idx <= 0;
+  if (slideNextBtn) slideNextBtn.disabled = idx < 0 || idx >= pageNums.length - 1;
+  if (scrollIntoView) {{
+    const el = document.getElementById('page-' + target);
+    if (el) {{
+      el.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+      el.classList.remove('is-jump-target');
+      void el.offsetWidth;
+      el.classList.add('is-jump-target');
+      window.setTimeout(() => el.classList.remove('is-jump-target'), 1400);
+    }}
+  }}
+  if (updateHash && window.history && window.history.replaceState) {{
+    window.history.replaceState(null, '', '#page-' + target);
+  }}
+}}
+
+function openSlideTab(pageNum) {{
+  setDocTab('slides');
+  window.requestAnimationFrame(() => showSlideNumber(pageNum || 1, true));
+}}
+
+docTabs.forEach((b) => b.addEventListener('click', () => setDocTab(b.dataset.docTab)));
+document.querySelectorAll('[data-jump-page]').forEach((btn) => {{
+  btn.addEventListener('click', () => openSlideTab(Number(btn.dataset.jumpPage || '1')));
+}});
+slideSelect?.addEventListener('change', () => showSlideNumber(Number(slideSelect.value), true));
+slidePrevBtn?.addEventListener('click', () => {{
+  const nums = slideCards.map((c) => Number(c.dataset.pageNumber));
+  const idx = nums.indexOf(Number(slideSelect?.value || nums[0]));
+  if (idx > 0) showSlideNumber(nums[idx - 1], true);
+}});
+slideNextBtn?.addEventListener('click', () => {{
+  const nums = slideCards.map((c) => Number(c.dataset.pageNumber));
+  const idx = nums.indexOf(Number(slideSelect?.value || nums[0]));
+  if (idx >= 0 && idx < nums.length - 1) showSlideNumber(nums[idx + 1], true);
+}});
+let activeIndexMode = (
+  document.querySelector('[data-index-mode].is-active')?.dataset.indexMode || 'all'
+);
+function applyTopicIndexFilter() {{
+  const input = document.getElementById('topic-index-filter');
+  const q = (input?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#book-index-list > li').forEach((li) => {{
+    const btn = li.querySelector('[data-topic-text]');
+    const txt = (btn?.dataset.topicText || '').toLowerCase();
+    const lvl = Number(li.dataset.topicLevel || '2');
+    if (q) {{
+      li.hidden = !txt.includes(q);
+    }} else {{
+      li.hidden = activeIndexMode === 'main' && lvl !== 1;
+    }}
+  }});
+}}
+document.querySelectorAll('[data-index-mode]').forEach((btn) => {{
+  btn.addEventListener('click', () => {{
+    activeIndexMode = btn.dataset.indexMode || 'all';
+    document.querySelectorAll('[data-index-mode]').forEach((b) => {{
+      b.classList.toggle('is-active', b === btn);
+    }});
+    applyTopicIndexFilter();
+  }});
+}});
+document.getElementById('topic-index-filter')?.addEventListener('input', applyTopicIndexFilter);
+document.addEventListener('keydown', (e) => {{
+  const activePane = docPanes.find((p) => !p.hidden);
+  if (!activePane || activePane.dataset.docPane !== 'slides') return;
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  if (['input', 'textarea', 'select'].includes(tag)) return;
+  if (e.key === 'ArrowLeft') slidePrevBtn?.click();
+  if (e.key === 'ArrowRight') slideNextBtn?.click();
+}});
+if (window.location.hash && window.location.hash.startsWith('#page-')) {{
+  const hNum = Number(window.location.hash.replace('#page-', ''));
+  if (!Number.isNaN(hNum) && hNum > 0) openSlideTab(hNum);
+}} else if (slideCards.length) {{
+  showSlideNumber(Number(slideCards[0].dataset.pageNumber), false, false);
+}}"""
 
     html_doc = render_app_shell(
         ctx,

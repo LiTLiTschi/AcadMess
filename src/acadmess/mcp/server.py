@@ -49,8 +49,11 @@ TUTOR_INSTRUCTIONS = """\
 You are connected to Acadmess, the student's personal course-aware academic knowledge base.
 Follow these tutoring principles strictly:
 1. Always discover BOTH courses (`list_subjects`) AND standalone Quick Upload documents
-   (`list_quick_documents`) before saying no materials exist. Use `get_course_outline` before
-   teaching a subject "from the beginning", or `read_quick_document` for Quick Upload files.
+   (`list_quick_documents`) before saying no materials exist. Use `get_course_outline` (compact
+   Topic Index by default) before teaching a subject "from the beginning" or answering broad
+   questions like "all important topics", "syllabus", or "revision plan". Pass `document_id`
+   when you need a single deck's exact page IDs/visual flags or a book's full subtopics (with
+   optional `start_page`/`end_page`), and use `read_quick_document` for Quick Upload files.
 2. Scope searches with `subject` whenever the course is known. If `search_course_materials`
    returns `status: "ambiguous_subject"`, ask the student which course they mean instead of
    mixing slides from different subjects.
@@ -104,12 +107,31 @@ def create_mcp_server(
         return _log_tool_tokens("list_subjects", handler.list_subjects(term=term))
 
     @mcp.tool()
-    def get_course_outline(subject: str) -> dict[str, Any]:
-        """Retrieve a course's ordered lecture units, documents, and slide/page titles.
+    def get_course_outline(
+        subject: str,
+        document_id: str | None = None,
+        detail: Literal["topics", "pages"] = "topics",
+        start_page: int | None = None,
+        end_page: int | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve a course's ordered units, documents, and compact Topic Index.
 
+        Without `document_id`, always returns a compact Topic Index (key topics with page ranges
+        per document, or chapter-level headings for books >80 pages) to preserve context quality.
+        To inspect exact page IDs, slide titles, and visual/equation flags for a document, pass
+        `document_id` (optionally with `detail="pages"` and `start_page`/`end_page`).
         `subject` may be either a subject code (e.g. 'CS401') or subject UUID.
         """
-        return _log_tool_tokens("get_course_outline", handler.get_course_outline(subject=subject))
+        return _log_tool_tokens(
+            "get_course_outline",
+            handler.get_course_outline(
+                subject=subject,
+                document_id=document_id,
+                detail=detail,
+                start_page=start_page,
+                end_page=end_page,
+            ),
+        )
 
     @mcp.tool()
     def search_course_materials(

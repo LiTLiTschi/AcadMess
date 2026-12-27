@@ -280,7 +280,28 @@ async def test_mcp_tools_execute_end_to_end_and_return_images(tmp_path: Path) ->
     outline_payload = _extract_json(
         await mcp.call_tool("get_course_outline", {"subject": "CS401"})
     )
+    assert outline_payload["detail"] == "topics"
     assert outline_payload["units"][0]["documents"][0]["total_pages"] == 2
+    assert "topics" in outline_payload["units"][0]["documents"][0]
+    assert "pages" not in outline_payload["units"][0]["documents"][0]
+
+    deck_pages_payload = _extract_json(
+        await mcp.call_tool(
+            "get_course_outline",
+            {"subject": "CS401", "document_id": str(doc_id)},
+        )
+    )
+    assert deck_pages_payload["detail"] == "pages"
+    assert len(deck_pages_payload["pages"]) == 2
+
+    guarded_outline_payload = _extract_json(
+        await mcp.call_tool(
+            "get_course_outline", {"subject": "CS401", "detail": "pages"}
+        )
+    )
+    assert guarded_outline_payload["detail"] == "topics"
+    assert "pages" not in guarded_outline_payload["units"][0]["documents"][0]
+    assert "document_id" in guarded_outline_payload["hint"]
 
     search_payload = _extract_json(
         await mcp.call_tool(

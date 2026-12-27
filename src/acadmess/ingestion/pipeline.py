@@ -25,6 +25,7 @@ from acadmess.ingestion.formatting import strip_nul_bytes
 from acadmess.ingestion.image_parser import IMAGE_EXTENSIONS, ImageParser
 from acadmess.ingestion.ipynb_parser import IpynbParser
 from acadmess.ingestion.models import ExtractedDocument
+from acadmess.ingestion.topic_index import TOPICS_VERSION, extract_document_topics
 from acadmess.ingestion.vision_enricher import VisionEnricher
 from acadmess.providers.vision import NoOpVisionProvider, VisionProvider
 from acadmess.retrieval.indexer import EmbeddingIndexer
@@ -396,6 +397,8 @@ class IngestionService:
             total_chunks = 0
             total_tables = 0
             total_assets = 0
+            page_rows: list[Page] = []
+            chunk_types_by_page: dict[int, set[str]] = {}
 
             for ext_page in extracted.pages:
                 rendered_key: str | None = None
@@ -426,6 +429,7 @@ class IngestionService:
                 )
                 session.add(page_row)
                 session.flush()
+                page_rows.append(page_row)
 
                 for tbl in ext_page.tables:
                     session.add(
@@ -494,11 +498,28 @@ class IngestionService:
                         )
                     )
                     total_chunks += 1
+                    chunk_types_by_page.setdefault(int(ext_page.page_number), set()).add(
+                        draft.chunk_type
+                    )
 
             if embed and self.embedding_indexer is not None:
                 self._commit_job_stage(session, job, "embedding")
                 self.embedding_indexer.index_document(session, doc.id, force=True)
 
+            existing_meta = doc.metadata_json if isinstance(doc.metadata_json, dict) else {}
+            pdf_toc = existing_meta.get("pdf_toc")
+            topics = extract_document_topics(
+                page_rows,
+                chunk_types_by_page=chunk_types_by_page,
+                doc_title=doc.title,
+                source_filename=doc.source_filename,
+                pdf_toc=pdf_toc if isinstance(pdf_toc, list) else None,
+            )
+            doc.metadata_json = {
+                **existing_meta,
+                "topics_version": TOPICS_VERSION,
+                "topics": topics,
+            }
             doc.ingestion_status = "ready"
             job.status = "completed"
             job.stage = "done"

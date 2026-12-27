@@ -144,6 +144,16 @@ class PdfParser:
 
             page_precheck: list[dict[str, Any]] = []
             any_scanned = False
+            pdf_toc: list[dict[str, Any]] = []
+            try:
+                raw_toc = fitz_doc.get_toc(simple=True) or []
+                for entry in raw_toc[:200]:
+                    if len(entry) >= 3:
+                        lvl, t_title, t_page = int(entry[0]), str(entry[1]).strip(), int(entry[2])
+                        if t_title and 1 <= t_page <= len(fitz_doc):
+                            pdf_toc.append({"level": lvl, "title": t_title, "page": t_page})
+            except Exception:
+                pdf_toc = []
             for fitz_page in fitz_doc:
                 pymupdf_text = normalize_whitespace(fitz_page.get_text("text"))
                 drawings = fitz_page.get_drawings()
@@ -186,6 +196,7 @@ class PdfParser:
                 source_mime_type=source_mime_type,
                 parse_images=parse_images,
                 page_precheck=page_precheck,
+                pdf_toc=pdf_toc,
             )
         finally:
             fitz_doc.close()
@@ -217,6 +228,7 @@ class PdfParser:
         source_mime_type: str,
         parse_images: bool = True,
         page_precheck: list[dict[str, Any]] | None = None,
+        pdf_toc: list[dict[str, Any]] | None = None,
     ) -> ExtractedDocument:
         page_count = len(fitz_doc)
         per_page_md: dict[int, list[str]] = {p: [] for p in range(1, page_count + 1)}
@@ -390,11 +402,14 @@ class PdfParser:
                 )
             )
 
+        doc_meta: dict[str, Any] = {
+            "parser": "docling+pymupdf" if docling_doc is not None else "pymupdf-fallback"
+        }
+        if pdf_toc:
+            doc_meta["pdf_toc"] = pdf_toc
         return ExtractedDocument(
             title=title,
             source_mime_type=source_mime_type,
             pages=pages,
-            metadata_json={
-                "parser": "docling+pymupdf" if docling_doc is not None else "pymupdf-fallback"
-            },
+            metadata_json=doc_meta,
         )
