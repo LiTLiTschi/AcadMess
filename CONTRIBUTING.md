@@ -1,107 +1,126 @@
-# Contributing to Acadmess
+# Contributing to AcadMess
 
-Thank you for contributing to **Acadmess**! Follow these rules and workflows so pull requests (PRs) are easy to review, test, and merge.
+Thank you for contributing to **AcadMess**! Following this guide keeps issues focused, code consistent, and pull requests fast to review and merge.
 
----
-
-## 1. Before Opening a PR (Issues First)
-
-- **Search first**: Check open issues and PRs to avoid duplicate work.
-- **Discuss big changes**: For new features, schema changes, or MCP tool changes, open an issue first to align on the design before writing code.
-- **Small fixes**: Bug fixes, test additions, and documentation improvements can go straight to a PR.
-- **Bug reports**: Include your OS, Python version, steps to reproduce, and any relevant terminal/server logs.
+By participating in this project, you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 
-## 2. Development Setup
+## 1. Before You Start (Issues First)
+
+- **Search first:** Check open issues and pull requests in [`VishalDhariwal/AcadMess`](https://github.com/VishalDhariwal/AcadMess/issues) to avoid duplicate work.
+- **Open an issue first:** Briefly describe the bug or proposed change using our [Bug report](.github/ISSUE_TEMPLATE/bug_report.yml) or [Feature](.github/ISSUE_TEMPLATE/feature_request.yml) template — especially before large features, schema changes, or MCP changes.
+- **Small fixes:** Clear typo fixes or tiny isolated bug fixes can link a quick issue and go straight to a PR.
+
+---
+
+## 2. Local Development Setup
 
 ### Prerequisites
-- **Python 3.11–3.13** and [`uv`](https://docs.astral.sh/uv/)
-- **Docker** & **Docker Compose** (for PostgreSQL 16 + `pgvector` + `pg_trgm`, and headless LibreOffice)
+- **Python 3.11+** (and [`uv`](https://docs.astral.sh/uv/) or `venv`)
+- **Docker Desktop** (or Docker Engine + Compose v2 on Linux)
+- **Node.js 22+ & Rust** *(only needed if modifying `desktop/`)*
 
 ```bash
-git clone https://github.com/<your-username>/Acadmess.git
-cd Acadmess
-cp .env.example .env
-uv sync --extra dev
+git clone https://github.com/<your-username>/AcadMess.git
+cd AcadMess
+git remote add upstream https://github.com/VishalDhariwal/AcadMess.git
+
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
-To test against live PostgreSQL + LibreOffice, first set a local database password. `bootstrap.sh up --no-tunnel` can generate it automatically; otherwise set `POSTGRES_PASSWORD` in `.env` and use the local-only Compose overlay:
+Run the local Docker stack from source when testing end-to-end:
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile database up -d --build postgres libreoffice
-uv run alembic upgrade head
-uv run acadmess db check
+./start.sh up          # macOS / Linux
+start.cmd up           # Windows
+```
+
+To build local Docker images with your changes:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml build
 ```
 
 ---
 
 ## 3. Branching & Commit Rules
 
-1. **Always branch from `main`** — never commit directly to `main`.
-2. **Use descriptive branch names**:
+1. **Always branch from latest `upstream/main`** — never commit directly to `main`.
+2. **Branch naming:**
    - `feat/<short-description>` (new feature)
    - `fix/<short-description>` (bug fix)
    - `docs/<short-description>` (documentation)
-   - `refactor/<short-description>` (code cleanup without behavior change)
-   - `test/<short-description>` (tests or evals)
-3. **Use clear commit messages** (Conventional Commits recommended):
-   - `feat(ingestion): add markdown file parser`
-   - `fix(mcp): handle missing slide image gracefully`
-   - `docs: clarify docker port 5433 setup`
-4. **Never commit secrets or personal data**:
-   - Do **not** commit `.env`, API keys, `./data/`, uploaded university files, or database dumps.
+   - `refactor/<short-description>` (cleanup without behavior change)
+   - `test/<short-description>` (tests or benchmarks)
+3. **Commit messages (Conventional Commits recommended):**
+   - `feat(ingestion): extract embedded PDF bookmarks`
+   - `fix(mcp): guard course-wide outline page dump`
+   - `docs: clarify Windows setup steps`
+4. **Target `VishalDhariwal/AcadMess:main`** — double-check the base repository on GitHub so the PR isn't accidentally opened against your own fork's `main`.
+5. **Never commit secrets or personal data:** Never commit `.env.local`, ngrok tokens, `local-data/`, uploaded university files, or database dumps.
 
 ---
 
 ## 4. Code & Architecture Rules
 
-1. **Keep MCP tools read-only**: File uploads, deletions, and reprocessing belong in the FastAPI/CLI layer, not conversational MCP tools.
-2. **Preserve provenance**: Every chunk, table, and visual asset must remain traceable to its `Subject`, `Document`, and `Page/Slide`.
-3. **Program to interfaces**: Implement new embedding, reranker, vision, or storage backends behind the existing `Protocol` interfaces in `src/acadmess/providers/` and `src/acadmess/storage/`.
-4. **Keep unit tests offline**: Unit tests in `tests/unit/` must pass without requiring paid APIs, HuggingFace downloads, or a running Postgres instance (stub/mock external boundaries).
-5. **Follow linting & typing**: All code must pass `ruff` and match the existing Python 3.11+ type-annotated style.
+1. **Keep MCP tools read-only:** Uploads, deletes, cancels, and reprocessing belong in FastAPI/CLI — not conversational MCP tools.
+2. **Preserve provenance & context budgets:** Every chunk, table, and visual asset must trace back to its `Subject`, `Document`, and `Page/Slide`. Avoid unbounded tool payloads sent to LLMs.
+3. **Use in-page dialogs in the Web UI (Desktop WKWebView compatibility):** Never use native browser `alert()`, `confirm()`, or `prompt()` — they silently fail inside the macOS Tauri WebView. Always use `acadmessConfirm()`, `acadmessAlert()`, and `friendlyHttpError()` from `src/acadmess/api/ui/components.py`.
+4. **Keep errors human-readable:** Route backend/ingestion failures through `humanize_ingestion_error` (`src/acadmess/api/errors.py`) and desktop errors through `desktop/src-tauri/src/errors.rs`.
+5. **Program to interfaces:** Keep embedding, reranker, vision, and storage backends behind the `Protocol` interfaces in `src/acadmess/providers/` and `src/acadmess/storage/`.
+6. **Keep unit tests offline:** Tests in `tests/unit/` must pass without Postgres, HuggingFace downloads, network access, or paid API keys.
+7. **Lint & typing:** All Python code must pass `ruff check` (max line length `100`) and follow Python 3.11+ type annotations.
 
 ---
 
-## 5. How to Raise a Pull Request
+## 5. Checks to Run Before Opening a PR
 
-### Step 1: Run All Checks Locally
-Before pushing, run linting and tests and make sure everything passes with zero errors:
 ```bash
-uv run ruff check src tests alembic evals
-uv run pytest -v
+ruff check src/ tests/ scripts/
+pytest tests/unit/ -q
 ```
-*(If you modified database models, verify your Alembic migration generates cleanly and runs `upgrade` / `downgrade`.)*
 
-### Step 2: Push Your Branch & Open a PR
+If you changed `desktop/src-tauri/`:
 ```bash
-git push -u origin <your-branch-name>
+cd desktop/src-tauri && cargo test
 ```
-Open a Pull Request on GitHub targeting the **`main`** branch.
 
-### Step 3: PR Description Rules
-Every PR description should include:
-- **Summary**: What does this PR change and why?
-- **Linked Issue**: Reference the issue if applicable (e.g., `Closes #12`).
-- **Type of Change**: Bug fix / Feature / Docs / Refactor / Tests.
-- **How It Was Tested**: Exact commands run (e.g., `uv run pytest -v`, manual test in Slide Inspector UI, or MCP check) and results.
-- **Screenshots** *(if UI changed)*: Before/after screenshots when modifying [inspector_ui.py](src/acadmess/api/inspector_ui.py).
+If you changed database models in `src/acadmess/db/models.py`:
+- Include an Alembic migration and verify both `upgrade` and `downgrade`.
+
+If you changed landing page files (`pages_landing.py`, `landing_styles.py`, `icons.py`, `export_landing_site.py`):
+- Verify `python scripts/export_landing_site.py --out dist-site` runs cleanly.
 
 ---
 
-## 6. Review & Merge Process
+## 6. Pull Request Format
 
-- **Keep PRs small and focused**: One feature or fix per PR makes reviews fast.
-- **Respond to feedback**: Push follow-up commits to the same branch rather than opening a new PR.
-- **Clean state**: Resolve merge conflicts with `main` before final merge. Maintainers will merge once all checks pass and review comments are resolved.
+GitHub automatically pre-fills every new PR from [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md). Please fill out every section:
+
+- **What changed?** — Concise bullet summary of the actual code changes.
+- **Why?** — Root cause, user impact, or motivation.
+- **Limitations and Notes** — Trade-offs, edge cases, migrations, or `None.`
+- **Applicable Issues** — Link the issue opened in `VishalDhariwal/AcadMess` (e.g. `Closes #12`).
+- **QA Log** — Exact commands run (`ruff check`, `pytest`, `cargo test`) and manual verification steps.
+- **Screenshots** — **Before / After** screenshots for any UI or layout change (e.g. `pages_portal.py`, `pages_subject.py`, `pages_inspector.py`, `pages_quick.py`, `pages_landing.py`, `components.py`, `desktop/ui/`).
 
 ---
 
-## Great Areas to Contribute
+## 7. Review & Merge Process
 
-- **OAuth 2.1 / DCR for Remote MCP**: Built-in OAuth 2.1 authorization endpoints for ChatGPT/remote MCP clients.
-- **Additional File Parsers**: `.ipynb`, `.md`, or multi-slide-per-page PDF handouts.
-- **Storage Backends**: `AzureBlobStorage` or S3-compatible `StorageBackend`.
-- **Retrieval Benchmarks**: Anonymized academic evaluation datasets in `evals/` and model comparisons.
+- **Keep PRs focused:** One fix or feature per PR makes reviews fast.
+- **Respond on the same branch:** Push follow-up commits instead of opening a duplicate PR.
+- **Stay up to date:** Rebase onto `upstream/main` and resolve conflicts before final merge.
+- Maintainers merge once checks pass, screenshots (if UI changed) are verified, and review feedback is resolved.
+
+---
+
+## Good Areas to Contribute
+
+- **Ingestion reliability & progress UX** — safer background workers, cancellation, better PDF/DOCX/PPTX parsing
+- **Topic Index & retrieval quality** — cleaner academic heading extraction and evaluation benchmarks in `evals/`
+- **Desktop app polish** — macOS & Windows setup reliability and diagnostics
+- **Docs & translations** — clearer troubleshooting guides and onboarding examples
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).

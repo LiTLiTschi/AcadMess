@@ -1,0 +1,38 @@
+name: Feature or improvement
+description: Propose a new feature, UI improvement, parser, or performance fix before opening a PR.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Opening an issue before big changes helps align on design and keeps PRs quick to review.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the pain point or goal in plain language.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Explain how it should work (UI, backend, MCP, or Desktop).
+    validations:
+      required: true
+
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Trade-offs, alternatives, or scope notes
+      description: Any schema changes, extra RAM/disk impact, or alternatives you considered.
+
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to open a PR for this once the approach is agreed.

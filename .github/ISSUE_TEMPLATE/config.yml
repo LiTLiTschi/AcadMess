@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Downloads & Documentation
+    url: https://calm-sky-0039b1900.5.azurestaticapps.net/
+    about: Download AcadMess Desktop or view setup instructions.
+  - name: README & Local Setup Guide
+    url: https://github.com/VishalDhariwal/AcadMess#readme
+    about: Check installation, troubleshooting, and architecture notes.
