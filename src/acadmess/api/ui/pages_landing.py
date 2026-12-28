@@ -532,7 +532,7 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
             <a class="lp-button lp-button-quiet" id="dl-btn-mac-intel" href="{mac_intel_url}" {_dl_attrs(mac_intel_url)}>Intel Mac (.dmg)</a>
           </div>
           <p class="lp-download-tip">
-            <strong>First launch:</strong> No paid Apple license yet &mdash; <button type="button" class="lp-inline-link" data-open-dl-guide="mac">see why &amp; 1-line fix command</button>.
+            <strong>Important:</strong> No paid Apple license yet &mdash; <button type="button" class="lp-inline-link" data-open-dl-guide="mac">see 1-time fix command</button> below.
           </p>
         </article>
         <article class="lp-download-card" id="dl-card-win" data-reveal="from-right">
@@ -548,6 +548,22 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
             <strong>First launch:</strong> Click <strong>More info &rarr; Run anyway</strong> if SmartScreen appears &middot; <button type="button" class="lp-inline-link" data-open-dl-guide="win">steps</button>.
           </p>
         </article>
+      </div>
+      <div class="lp-download-notice" role="note" aria-label="Important first-launch notice" data-reveal>
+        <div class="lp-download-notice-head">
+          <span class="lp-download-notice-badge">Important &middot; macOS</span>
+          <strong>One-time permission needed on Mac (no paid Apple license yet)</strong>
+        </div>
+        <p>
+          AcadMess is free and open source, so the <code>.dmg</code> is not signed with a paid Apple Developer license ($99/year). After dragging <strong>AcadMess</strong> into <strong>Applications</strong>, run this once in <strong>Terminal</strong>:
+        </p>
+        <div class="lp-dl-cmd lp-download-notice-cmd">
+          <code id="lp-banner-mac-cmd">xattr -cr /Applications/AcadMess.app &amp;&amp; codesign --force --deep --sign - /Applications/AcadMess.app &amp;&amp; open /Applications/AcadMess.app</code>
+          <button type="button" class="lp-copy-btn" data-copy-target="lp-banner-mac-cmd">Copy</button>
+        </div>
+        <p class="lp-download-notice-alt">
+          <strong>Prefer to skip this?</strong> <a href="{cli_url}" {_dl_attrs(cli_url)} class="lp-inline-link">Download the ZIP bundle</a> and run <code>./start.sh up</code> manually on macOS/Linux (or <code>start.cmd up</code> on Windows).
+        </p>
       </div>
       <div class="lp-download-alt" data-reveal>
         <div class="lp-download-alt-left">
@@ -581,6 +597,10 @@ def _render_download_section(release_assets: dict[str, str] | None = None) -> st
       <div class="lp-dl-tabs" role="tablist" aria-label="Operating system">
         <button type="button" class="lp-dl-tab is-active" role="tab" aria-selected="true" data-dl-tab="mac">macOS</button>
         <button type="button" class="lp-dl-tab" role="tab" aria-selected="false" data-dl-tab="win">Windows</button>
+      </div>
+      <div class="lp-dl-prereq">
+        <span><strong>Prerequisite:</strong> Install and open <strong>Docker Desktop</strong> before launching AcadMess.</span>
+        <a href="{DOCKER_DESKTOP_URL}" target="_blank" rel="noopener noreferrer">Download Docker Desktop &rarr;</a>
       </div>
       <div class="lp-dl-pane is-active" data-dl-pane="mac">
         <div class="lp-dl-why">
