@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from acadmess.api.deletion import cancel_active_jobs, lock_documents_for_delete
 from acadmess.api.deps import PortalApiDep
 from acadmess.api.schemas import (
     SubjectCreate,
@@ -178,6 +179,20 @@ def delete_subject(
     storage = ctx.container.get_storage()
     keys_to_delete: list[str] = []
     with ctx.container.session_provider() as session:
+        subj = session.scalar(select(Subject).where(Subject.id == subject_id))
+        if subj is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Subject {subject_id} not found.",
+            )
+        ctx.assert_subject_access(subj, write=True)
+        document_ids = session.scalars(
+            select(Document.id).where(Document.subject_id == subject_id)
+        ).all()
+    cancel_active_jobs(ctx.container, document_ids)
+
+    with ctx.container.session_provider() as session:
+        lock_documents_for_delete(session, Document.subject_id == subject_id)
         subj = session.scalar(
             select(Subject)
             .options(

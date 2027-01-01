@@ -17,6 +17,7 @@ from acadmess.api.ui.icons import (
     icon_sparkles,
     icon_upload,
 )
+from acadmess.api.ui.jobs_script import JOBS_JS
 from acadmess.api.ui.security import json_for_html_script
 from acadmess.api.ui.styles import UI_CSS
 from acadmess.services.workspaces import QuotaUsage
@@ -325,13 +326,13 @@ def render_app_shell(
   <div class="app-shell">
     {topbar_html}
     <main class="content-wrap">
-      <div id="bg-jobs-banner" class="bg-jobs-banner" hidden aria-live="polite">
+      <div id="bg-jobs-banner" class="bg-jobs-banner" hidden>
         <div class="bg-jobs-top">
-          <span id="bg-jobs-title">Preparing your file...</span>
+          <span id="bg-jobs-title" aria-live="polite"></span>
           <button type="button" class="btn btn-outline btn-sm" id="bg-jobs-refresh" style="display:none;" onclick="location.reload()">Refresh</button>
         </div>
-        <div id="bg-jobs-meta" class="bg-jobs-meta"></div>
-        <div class="bg-jobs-track"><div id="bg-jobs-fill" class="bg-jobs-fill" style="width:14%;"></div></div>
+        <div id="bg-jobs-list"></div>
+        <div id="bg-jobs-more" class="bg-jobs-meta" hidden></div>
       </div>
       {body_html}
     </main>
@@ -439,7 +440,6 @@ function togglePopover(id) {{
     target.setAttribute('aria-hidden', 'false');
     const trigger = document.querySelector('[aria-controls="' + id + '"]');
     if (trigger) trigger.setAttribute('aria-expanded', 'true');
-    if (id === 'jobs-popover') loadRecentJobs();
   }}
 }}
 
@@ -482,111 +482,7 @@ if (globalSearch) {{
   }});
 }}
 
-let _bgJobsTimer = null;
-let _bgHadActiveJobs = false;
-function friendlyJobStage(stage, status) {{
-  const s = String(stage || '').toLowerCase();
-  const st = String(status || '').toLowerCase();
-  if (st === 'done' || st === 'completed' || st === 'succeeded') return 'Ready';
-  if (st === 'failed') return 'Could not finish';
-  if (st === 'queued' || s.includes('queue')) return 'Waiting to start';
-  if (s.includes('render') || s.includes('parse') || s.includes('extract') || s.includes('ocr')) return 'Reading pages';
-  if (s.includes('chunk') || s.includes('embed') || s.includes('index') || s.includes('vector')) return 'Preparing for search';
-  if (s.includes('save') || s.includes('persist') || s.includes('final')) return 'Almost done';
-  return 'Working on it';
-}}
-
-async function refreshBackgroundJobsBanner() {{
-  const banner = document.getElementById('bg-jobs-banner');
-  const titleEl = document.getElementById('bg-jobs-title');
-  const metaEl = document.getElementById('bg-jobs-meta');
-  const fillEl = document.getElementById('bg-jobs-fill');
-  const refreshBtn = document.getElementById('bg-jobs-refresh');
-  const dot = document.getElementById('jobs-notif-dot');
-  if (!banner) return;
-  try {{
-    const res = await fetch('/api/jobs?limit=100');
-    if (!res.ok) return;
-    const jobs = await res.json();
-    const active = jobs.filter((j) => j.status === 'queued' || j.status === 'running');
-    if (dot) dot.classList.toggle('on', active.length > 0);
-    if (active.length > 0) {{
-      _bgHadActiveJobs = true;
-      banner.hidden = false;
-      banner.classList.remove('is-done');
-      if (refreshBtn) refreshBtn.style.display = 'none';
-      const totalPct = active.reduce((sum, j) => sum + Math.max(12, Number(j.progress_pct || 0)), 0);
-      const avgPct = Math.min(95, Math.round(totalPct / active.length));
-      if (titleEl) titleEl.textContent = active.length === 1 ? 'Preparing your file...' : 'Preparing ' + active.length + ' files...';
-      if (metaEl) {{
-        const displayJobs = active.slice().sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1));
-        metaEl.textContent = displayJobs.slice(0, 2).map((j) => (j.title || 'File') + ' · ' + friendlyJobStage(j.stage, j.status)).join('  •  ');
-      }}
-      if (fillEl) fillEl.style.width = avgPct + '%';
-      if (!_bgJobsTimer) {{
-        _bgJobsTimer = window.setInterval(refreshBackgroundJobsBanner, 2500);
-      }}
-    }} else {{
-      if (_bgJobsTimer) {{
-        window.clearInterval(_bgJobsTimer);
-        _bgJobsTimer = null;
-      }}
-      if (_bgHadActiveJobs) {{
-        _bgHadActiveJobs = false;
-        banner.hidden = false;
-        banner.classList.add('is-done');
-        if (titleEl) titleEl.textContent = 'Ready!';
-        if (metaEl) metaEl.textContent = 'Your files have finished processing.';
-        if (fillEl) fillEl.style.width = '100%';
-        if (refreshBtn) refreshBtn.style.display = 'inline-flex';
-      }} else {{
-        banner.hidden = true;
-      }}
-    }}
-  }} catch (err) {{}}
-}}
-document.addEventListener('DOMContentLoaded', () => {{ refreshBackgroundJobsBanner(); }});
-
-async function loadRecentJobs() {{
-  const body = document.getElementById('jobs-popover-body');
-  const dot = document.getElementById('jobs-notif-dot');
-  if (!body) return;
-  const res = await fetch('/api/jobs?limit=6');
-  if (!res.ok) {{ body.textContent = 'Could not load jobs.'; return; }}
-  const jobs = await res.json();
-  if (!jobs.length) {{
-    body.textContent = 'No recent background jobs.';
-    return;
-  }}
-  const hasRunning = jobs.some(j => j.status === 'queued' || j.status === 'running');
-  if (dot) dot.classList.toggle('on', hasRunning);
-  const fragment = document.createDocumentFragment();
-  jobs.forEach(j => {{
-    const row = document.createElement('div');
-    row.style.cssText = 'padding:7px 2px;border-bottom:1px solid #f1f5f9;';
-    const title = document.createElement('div');
-    title.style.cssText = 'font-weight:600;color:var(--text);';
-    const link = document.createElement('a');
-    link.textContent = j.title || 'Document';
-    const documentPath = internalUuidPath('/ui/documents/', j.document_id);
-    if (documentPath) link.href = documentPath;
-    else link.removeAttribute('href');
-    title.append(link);
-    const meta = document.createElement('div');
-    meta.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:3px;';
-    const badge = document.createElement('span');
-    const badgeCls = j.status === 'completed' ? 'pub' : (j.status === 'failed' ? 'draft' : 'type');
-    badge.className = 'badge ' + badgeCls;
-    badge.textContent = String(j.status || 'unknown') + ' (' + String(j.stage || '') + ')';
-    const pages = document.createElement('span');
-    pages.textContent = String(Number(j.total_pages) || 0) + ' pages';
-    meta.append(badge, pages);
-    row.append(title, meta);
-    fragment.append(row);
-  }});
-  body.replaceChildren(fragment);
-}}
-
+{JOBS_JS}
 function toggleInlineNewUnit() {{
   const wrap = document.getElementById('modal-new-unit-wrap');
   if (!wrap) return;
@@ -862,9 +758,14 @@ bindExclusiveExtraction('modal-upload-text-only', 'modal-upload-deep', 'modal-de
 
 let _modalUploadCtrl = null;
 let _modalUploadCancelled = false;
+let _modalJobIds = [];
 
 function cancelActiveUpload() {{
   _modalUploadCancelled = true;
+  const jobIds = _modalJobIds;
+  _modalJobIds = [];
+  Promise.allSettled(jobIds.map((id) => fetch('/api/jobs/' + id + '/cancel', {{ method: 'POST' }})))
+    .then(refreshBackgroundJobsBanner);
   if (_modalUploadCtrl) {{
     _modalUploadCtrl.abort();
     _modalUploadCtrl = null;
@@ -877,32 +778,6 @@ function cancelActiveUpload() {{
   if (submitBtn) submitBtn.disabled = false;
   if (abortBtn) abortBtn.style.display = 'none';
   if (cancelBtn) cancelBtn.textContent = 'Close';
-}}
-
-async function pollIngestionJob(jobId, statusEl, onDone, onFail) {{
-  for (let i = 0; i < 300; i++) {{
-    if (_modalUploadCancelled) return;
-    const r = await fetch('/api/jobs/' + jobId);
-    if (!r.ok) {{
-      statusEl.classList.add('err');
-      statusEl.textContent = 'Job check failed: ' + (await r.text());
-      if (onFail) onFail();
-      return;
-    }}
-    const j = await r.json();
-    statusEl.classList.remove('err');
-    statusEl.textContent = friendlyJobStage(j.stage, j.status) + '...';
-    if (j.status === 'completed') {{ onDone(j); return; }}
-    if (j.status === 'failed') {{
-      statusEl.classList.add('err');
-      statusEl.textContent = 'Failed: ' + (j.error_message || 'Unknown error');
-      if (onFail) onFail(j);
-      return;
-    }}
-    await new Promise(res => setTimeout(res, 1000));
-  }}
-  statusEl.textContent = 'Processing in background; check bell menu shortly.';
-  if (onDone) onDone(null);
 }}
 
 const modalUploadForm = document.getElementById('modal-upload-form');
@@ -927,6 +802,7 @@ if (modalUploadForm) {{
       return;
     }}
     _modalUploadCancelled = false;
+    _modalJobIds = [];
     _modalUploadCtrl = new AbortController();
     st.classList.remove('err');
     if (refreshBtn) refreshBtn.style.display = 'none';
@@ -944,6 +820,8 @@ if (modalUploadForm) {{
     const pollTasks = [];
     let completed = 0;
     let failed = 0;
+    let cancelled = 0;
+    let running = 0;
 
     st.textContent = 'Queuing ' + files.length + ' file(s)...';
     for (let idx = 0; idx < files.length; idx++) {{
@@ -987,19 +865,22 @@ if (modalUploadForm) {{
       if (_modalUploadCancelled) break;
       if (res.status === 202) {{
         const job = await res.json();
+        _modalJobIds.push(job.job_id);
         if (rowStatus) rowStatus.textContent = 'queued...';
-        if (typeof refreshBackgroundJobsBanner === 'function') refreshBackgroundJobsBanner();
+        refreshBackgroundJobsBanner();
         pollTasks.push(new Promise((resolve) => {{
           pollIngestionJob(
             job.job_id,
             rowStatus || st,
             (done) => {{
               if (done && rowStatus) rowStatus.textContent = 'Done';
-              completed += 1;
+              if (done) completed += 1;
+              else running += 1;
               resolve(done);
             }},
-            () => {{
-              failed += 1;
+            (ended) => {{
+              if (ended && ended.status === 'cancelled') cancelled += 1;
+              else failed += 1;
               resolve(null);
             }}
           );
@@ -1025,7 +906,6 @@ if (modalUploadForm) {{
     if (pollTasks.length) {{
       st.textContent = pollTasks.length === 1 ? 'Preparing your file...' : 'Preparing ' + pollTasks.length + ' files...';
       const results = await Promise.all(pollTasks);
-      if (typeof loadRecentJobs === 'function') loadRecentJobs();
       if (files.length === 1 && results[0] && results[0].document_id) {{
         const documentPath = internalUuidPath('/ui/documents/', results[0].document_id);
         if (documentPath) {{
@@ -1033,7 +913,9 @@ if (modalUploadForm) {{
           return;
         }}
       }}
-      st.textContent = 'Finished: ' + completed + ' completed, ' + failed + ' failed.';
+      st.textContent = completed + ' completed, ' + failed + ' failed'
+        + (cancelled ? ', ' + cancelled + ' cancelled' : '')
+        + (running ? ', ' + running + ' still running in the background' : '') + '.';
       if (failed) st.classList.add('err');
       if (refreshBtn) refreshBtn.style.display = 'inline-flex';
     }} else {{

@@ -19,7 +19,7 @@ def is_doc_published(doc: Document) -> bool:
 
 
 def doc_processing_label(doc: Document) -> str | None:
-    """Return a lifecycle label while ingestion is queued, running, or failed."""
+    """Return a lifecycle label unless the document finished processing."""
     status = getattr(doc, "ingestion_status", "ready")
     if status in {"queued", "pending"}:
         return "Queued"
@@ -27,6 +27,8 @@ def doc_processing_label(doc: Document) -> str | None:
         return "Processing"
     if status == "failed":
         return "Failed"
+    if status == "cancelled":
+        return "Cancelled"
     return None
 
 

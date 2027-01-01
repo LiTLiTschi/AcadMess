@@ -104,14 +104,19 @@ def slide_inspector(
                 "Click <strong>Reprocess Document</strong> or upload a valid PDF/PPTX/DOCX."
                 "</div></div>"
             )
-        elif doc.ingestion_status in {"queued", "running"}:
-            pct = latest_job.progress_pct if latest_job is not None else 0
-            stage = latest_job.stage if latest_job is not None else doc.ingestion_status
+        elif doc.ingestion_status == "cancelled":
+            status_alert_html = (
+                "<div class='card' style='margin-bottom:16px;padding:14px 18px;'>"
+                "<strong>Processing was cancelled.</strong> "
+                "Click <strong>Reprocess Document</strong> to start again, or delete the file."
+                "</div>"
+            )
+        elif doc.ingestion_status in {"queued", "pending", "processing", "running"}:
             status_alert_html = (
                 "<div class='card' style='border-color:#bfdbfe;background:#eff6ff;color:#1e40af;"
                 "margin-bottom:16px;padding:14px 18px;'>"
-                f"<strong>Processing in background:</strong> {esc(stage)} (about {pct}%). "
-                "Refresh in a few seconds once complete."
+                "<strong>Processing in background.</strong> "
+                "Live progress and Cancel are at the top of this page."
                 "</div>"
             )
 
@@ -519,7 +524,9 @@ document.getElementById('reprocess-btn')?.addEventListener('click', async () => 
   }});
   if (res.status === 202) {{
     const job = await res.json();
-    await pollIngestionJob(job.job_id, btn, () => location.reload());
+    refreshBackgroundJobsBanner();
+    const reload = () => location.reload();
+    await pollIngestionJob(job.job_id, btn, reload, reload);
   }} else if (res.ok) location.reload();
   else {{
     btn.textContent = 'Failed';
@@ -536,6 +543,10 @@ document.getElementById('delete-doc-btn')?.addEventListener('click', async () =>
   if (!ok) return;
   const res = await fetch('/api/documents/{doc.id}', {{ method: 'DELETE' }});
   if (res.ok) window.location.href = '/ui/subjects/{doc.subject_id}';
+  else {{
+    const errMsg = await friendlyHttpError(res, 'Could not delete this document.');
+    acadmessAlert(errMsg, 'Delete failed');
+  }}
 }});
 
 document.getElementById('new-version-form')?.addEventListener('submit', async (e) => {{
@@ -553,8 +564,9 @@ document.getElementById('new-version-form')?.addEventListener('submit', async (e
   const res = await fetch('/api/documents/{doc.id}/versions', {{ method: 'POST', body: fd }});
   if (res.status === 202) {{
     const job = await res.json();
+    refreshBackgroundJobsBanner();
     await pollIngestionJob(job.job_id, msg, (done) => {{
-      window.location.href = '/ui/documents/' + done.document_id;
+      if (done) window.location.href = '/ui/documents/' + done.document_id;
     }});
   }} else if (res.ok) {{
     const data = await res.json();

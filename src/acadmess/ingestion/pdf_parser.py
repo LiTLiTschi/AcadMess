@@ -24,6 +24,7 @@ from acadmess.ingestion.models import (
     ExtractedDocument,
     ExtractedPage,
     ExtractedTable,
+    ProgressCallback,
 )
 from acadmess.ingestion.renderer import render_pdf_bytes_to_images
 
@@ -113,6 +114,7 @@ class PdfParser:
         render_pages: bool = True,
         parse_images: bool = True,
         deep_extraction: bool = False,
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         return self.parse_bytes(
             file_path.read_bytes(),
@@ -122,6 +124,7 @@ class PdfParser:
             parse_images=parse_images,
             deep_extraction=deep_extraction,
             source_name=file_path.name,
+            on_progress=on_progress,
         )
 
     def parse_bytes(
@@ -134,6 +137,7 @@ class PdfParser:
         parse_images: bool = True,
         deep_extraction: bool = False,
         source_name: str = "document.pdf",
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         fitz_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         try:
@@ -173,14 +177,21 @@ class PdfParser:
                         "scanned_like": scanned_like,
                     }
                 )
+                if on_progress is not None:
+                    on_progress("reading", len(page_precheck), len(fitz_doc))
 
             effective_render = render_pages and parse_images
             rendered_images = (
-                render_pdf_bytes_to_images(pdf_bytes) if effective_render else []
+                render_pdf_bytes_to_images(pdf_bytes, on_progress=on_progress)
+                if effective_render
+                else []
             )
             should_run_docling = self.use_docling and (
                 deep_extraction or (parse_images and any_scanned)
             )
+            if should_run_docling and on_progress is not None:
+                # Docling converts the whole file in one call and reports no page counts.
+                on_progress("layout", 0, 0)
             docling_doc = (
                 self._run_docling(
                     pdf_bytes, source_name, do_ocr=(parse_images and any_scanned)

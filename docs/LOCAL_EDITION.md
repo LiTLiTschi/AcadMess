@@ -37,6 +37,13 @@ The launcher validates that both generated secrets are present exactly once in `
 
 Backups contain the database and original uploaded files. Preserve `.env.local` separately to retain session and database secrets. The model cache can be downloaded again. Restore instructions should use a fresh start, restore SQL into PostgreSQL, and extract the storage archive into `local-data/storage` while Acadmess is stopped.
 
+## Processing progress and cancelling
+
+Large books can take hours on a computer without a supported GPU. The banner at the top of every page shows, for each file, the current step, the number of pages or passages finished, the elapsed time, and an estimate of the time left. Steps that cannot report a count, such as layout analysis of scanned pages, say so.
+
+- **Cancel** stops a file after its current step. The uploaded file is kept, so you can reprocess or delete it later. If you cancel a reprocess, the previous version stays searchable.
+- If the worker is interrupted, the job restarts automatically. After three interrupted attempts it is marked as failed with an explanation. The usual cause is that the worker container ran out of memory.
+
 ## Claude Desktop (local STDIO)
 
 Open `http://localhost:8000` and choose **Get started** to initialize the Personal workspace. Then run `./start.sh claude-config local-owner@acadmess.invalid` or `./start.cmd claude-config local-owner@acadmess.invalid` and copy the generated `mcpServers` entry into Claude Desktop configuration. Restart Claude Desktop after saving. The STDIO server is scoped to the one local Personal workspace. Anyone with access to the local OS account and Docker daemon should be treated as trusted with the local database.

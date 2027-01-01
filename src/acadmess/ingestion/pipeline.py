@@ -2,8 +2,6 @@
 
 import hashlib
 import uuid
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -24,7 +22,8 @@ from acadmess.ingestion.chunker import chunk_page
 from acadmess.ingestion.formatting import strip_nul_bytes
 from acadmess.ingestion.image_parser import IMAGE_EXTENSIONS, ImageParser
 from acadmess.ingestion.ipynb_parser import IpynbParser
-from acadmess.ingestion.models import ExtractedDocument
+from acadmess.ingestion.job_control import IngestionCancelled, JobTracker
+from acadmess.ingestion.models import ExtractedDocument, ProgressCallback
 from acadmess.ingestion.topic_index import TOPICS_VERSION, extract_document_topics
 from acadmess.ingestion.vision_enricher import VisionEnricher
 from acadmess.providers.vision import NoOpVisionProvider, VisionProvider
@@ -96,7 +95,6 @@ class IngestionService:
         vision_enricher: VisionEnricher | None = None,
         embedding_indexer: EmbeddingIndexer | None = None,
         course_service: CourseService | None = None,
-        progress_session_provider: Callable[[], AbstractContextManager[Session]] | None = None,
     ) -> None:
         self.storage = storage
         self.pptx_parser = pptx_parser
@@ -108,30 +106,6 @@ class IngestionService:
         self.vision_enricher = vision_enricher or VisionEnricher(self.vision_provider)
         self.embedding_indexer = embedding_indexer
         self.course_service = course_service or CourseService()
-        self.progress_session_provider = progress_session_provider
-
-    def _commit_job_stage(self, session: Session, job: IngestionJob, stage: str) -> None:
-        """Commit a visible job stage independently of the document transaction."""
-        if self.progress_session_provider is None or job in session.new:
-            job.status = "completed" if stage == "done" else "running"
-            job.stage = stage
-            if stage == "done":
-                job.finished_at = datetime.now(UTC)
-            elif job.started_at is None:
-                job.started_at = datetime.now(UTC)
-            session.flush()
-            return
-
-        with self.progress_session_provider() as progress_session:
-            current_job = progress_session.get(IngestionJob, job.id)
-            if current_job is None:
-                return
-            current_job.status = "completed" if stage == "done" else "running"
-            current_job.stage = stage
-            if stage == "done":
-                current_job.finished_at = datetime.now(UTC)
-            elif current_job.started_at is None:
-                current_job.started_at = datetime.now(UTC)
 
     def ingest_file(
         self,
@@ -149,7 +123,7 @@ class IngestionService:
         uploaded_by_user_id: uuid.UUID | None = None,
         parent_document_id: uuid.UUID | None = None,
         existing_document_id: uuid.UUID | None = None,
-        existing_job_id: uuid.UUID | None = None,
+        tracker: JobTracker | None = None,
         source_filename: str | None = None,
         render_pages: bool = True,
         strict_render: bool = False,
@@ -359,15 +333,11 @@ class IngestionService:
             doc.ingestion_version = self.INGESTION_VERSION
             doc.is_published = effective_published
             doc.version_group_id = doc.version_group_id or doc.id
-            doc.pages.clear()
-            session.flush()
 
-        job = None
-        if existing_job_id is not None:
-            job = session.scalar(
-                select(IngestionJob).where(IngestionJob.id == existing_job_id)
-            )
-        if job is None:
+        # Background runs own a committed job that ``tracker`` updates in separate
+        # transactions. Synchronous runs record theirs together with the document.
+        job: IngestionJob | None = None
+        if tracker is None:
             job = IngestionJob(
                 document_id=doc.id,
                 status="running",
@@ -375,7 +345,17 @@ class IngestionService:
                 started_at=datetime.now(UTC),
             )
             session.add(job)
-        self._commit_job_stage(session, job, "parsing")
+            session.flush()
+        job_id = tracker.job_id if tracker is not None else job.id
+        saved_keys: list[str] = []
+        had_pages = (doc.total_pages or 0) > 0
+
+        def report(stage: str, phase: str, done: int = 0, total: int = 0) -> None:
+            if tracker is not None:
+                tracker.report(stage, phase, done, total)
+            elif job is not None and job.stage != stage:
+                job.stage = stage
+                session.flush()
 
         try:
             extracted = self._dispatch_parse(
@@ -387,12 +367,19 @@ class IngestionService:
                 parse_images=parse_images,
                 deep_extraction=deep_extraction,
                 include_outputs=include_outputs,
+                on_progress=lambda phase, done, total: report("parsing", phase, done, total),
             )
             if parse_images:
                 self.vision_enricher.enrich_document(extracted)
+
+            page_total = len(extracted.pages)
+            report("saving", "saving", 0, page_total)
+            # Only start writing now, so that parsing does not hold any row locks.
+            doc.pages.clear()
             doc.source_mime_type = extracted.source_mime_type
             doc.total_pages = len(extracted.pages)
             doc.metadata_json = extracted.metadata_json
+            session.flush()
 
             total_chunks = 0
             total_tables = 0
@@ -411,6 +398,7 @@ class IngestionService:
                         workspace_id=ws_key,
                     )
                     self.storage.save_bytes(rendered_key, ext_page.rendered_image_bytes)
+                    saved_keys.append(rendered_key)
 
                 page_row = Page(
                     document_id=doc.id,
@@ -459,6 +447,7 @@ class IngestionService:
                         workspace_id=ws_key,
                     )
                     self.storage.save_bytes(a_key, asset.image_bytes)
+                    saved_keys.append(a_key)
                     session.add(
                         VisualAsset(
                             page_id=page_row.id,
@@ -501,10 +490,16 @@ class IngestionService:
                     chunk_types_by_page.setdefault(int(ext_page.page_number), set()).add(
                         draft.chunk_type
                     )
+                report("saving", "saving", ext_page.page_number, page_total)
 
             if embed and self.embedding_indexer is not None:
-                self._commit_job_stage(session, job, "embedding")
-                self.embedding_indexer.index_document(session, doc.id, force=True)
+                report("embedding", "loading_model")
+                self.embedding_indexer.index_document(
+                    session,
+                    doc.id,
+                    force=True,
+                    on_progress=lambda done, total: report("embedding", "embedding", done, total),
+                )
 
             existing_meta = doc.metadata_json if isinstance(doc.metadata_json, dict) else {}
             pdf_toc = existing_meta.get("pdf_toc")
@@ -521,21 +516,25 @@ class IngestionService:
                 "topics": topics,
             }
             doc.ingestion_status = "ready"
-            job.status = "completed"
-            job.stage = "done"
-            job.finished_at = datetime.now(UTC)
-            job.stats_json = {
+            stats = {
                 "pages": doc.total_pages,
                 "chunks": total_chunks,
                 "tables": total_tables,
                 "assets": total_assets,
             }
-            self._commit_job_stage(session, job, "done")
             session.flush()
+            if tracker is not None:
+                tracker.complete(session, stats)
+            elif job is not None:
+                job.status = "completed"
+                job.stage = "done"
+                job.finished_at = datetime.now(UTC)
+                job.stats_json = stats
+                session.flush()
 
             return IngestionResult(
                 document_id=doc.id,
-                job_id=job.id,
+                job_id=job_id,
                 subject_code=subject.code,
                 title=doc.title,
                 skipped=False,
@@ -548,12 +547,22 @@ class IngestionService:
                 is_published=doc.is_published,
                 render_warning=extracted.metadata_json.get("render_warning"),  # type: ignore[arg-type]
             )
+        except IngestionCancelled:
+            # A reprocess reuses the storage keys of the pages that stay, so keep those files.
+            if not had_pages:
+                for key in saved_keys:
+                    self.storage.delete(key)
+            session.rollback()
+            raise
         except Exception as exc:
+            if tracker is not None:
+                # The worker records the outcome in its own transactions.
+                session.rollback()
+                raise
             # A concurrent delete (or another failed flush) may have invalidated this
             # transaction. Roll back before touching ORM state again, then reload the
             # rows because the document and its job may have been deleted meanwhile.
             document_id = doc.id
-            job_id = job.id
             session.rollback()
             current_doc = session.get(Document, document_id)
             current_job = session.get(IngestionJob, job_id)
@@ -584,6 +593,7 @@ class IngestionService:
         parse_images: bool = True,
         deep_extraction: bool = False,
         include_outputs: bool = True,
+        on_progress: ProgressCallback | None = None,
     ) -> ExtractedDocument:
         if ext == ".pptx":
             return self.pptx_parser.parse(  # type: ignore[attr-defined]
@@ -592,6 +602,7 @@ class IngestionService:
                 render_slides=render_pages,
                 strict_render=strict_render,
                 parse_images=parse_images,
+                on_progress=on_progress,
             )
         if ext == ".pdf":
             return self.pdf_parser.parse(  # type: ignore[attr-defined]
@@ -600,6 +611,7 @@ class IngestionService:
                 render_pages=render_pages,
                 parse_images=parse_images,
                 deep_extraction=deep_extraction,
+                on_progress=on_progress,
             )
         if ext == ".ipynb":
             return self.ipynb_parser.parse(  # type: ignore[attr-defined]
@@ -621,6 +633,7 @@ class IngestionService:
             strict_render=strict_render,
             parse_images=parse_images,
             deep_extraction=deep_extraction,
+            on_progress=on_progress,
         )
 
     @staticmethod

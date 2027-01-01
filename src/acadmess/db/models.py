@@ -409,6 +409,19 @@ class StructuredTable(TimestampMixin, Base):
     page: Mapped["Page"] = relationship(back_populates="tables")
 
 
+# Share of the whole job per phase. Embedding dominates the run time on CPU-only machines.
+_PHASE_PCT_RANGES = {
+    "starting": (1, 2),
+    "converting": (2, 5),
+    "reading": (2, 5),
+    "rendering": (5, 20),
+    "layout": (20, 25),
+    "saving": (25, 30),
+    "loading_model": (30, 30),
+    "embedding": (30, 99),
+}
+
+
 class IngestionJob(TimestampMixin, Base):
     """Audit trail and status tracking for asynchronous document ingestion runs."""
 
@@ -429,11 +442,17 @@ class IngestionJob(TimestampMixin, Base):
 
     @property
     def progress_pct(self) -> int:
-        """Estimated completion at the current ingestion stage (not persisted)."""
+        """Estimated completion from the reported progress (not persisted)."""
         if self.status == "completed" or self.stage == "done":
             return 100
         if self.status != "running":
             return 0
+        progress = (self.stats_json or {}).get("progress")
+        if isinstance(progress, dict) and progress.get("phase") in _PHASE_PCT_RANGES:
+            start, end = _PHASE_PCT_RANGES[progress["phase"]]
+            total = progress.get("total") or 0
+            share = min(1.0, (progress.get("done") or 0) / total) if total > 0 else 0.0
+            return int(start + (end - start) * share)
         return {"queued": 5, "pending": 5, "parsing": 25, "embedding": 75}.get(
             self.stage, 10
         )

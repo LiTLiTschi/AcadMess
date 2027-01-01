@@ -1112,6 +1112,13 @@ pre.code-block {
   color: var(--muted);
 }
 .bg-jobs-banner.is-done .bg-jobs-meta { color: #047857; }
+.bg-job { margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
+.bg-job[hidden], .bg-job [hidden] { display: none; }
+.bg-job-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.bg-job-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.bg-job-pct { font-variant-numeric: tabular-nums; }
+.bg-job-warning { margin-top: 4px; font-size: 0.8rem; color: var(--amber-text); }
+.bg-job.is-failed .bg-jobs-meta { color: var(--danger); }
 .bg-jobs-track {
   height: 6px;
   margin-top: 9px;

@@ -65,7 +65,6 @@ class ApiContainer:
                 cached = build_ingestion_service(
                     self.settings,
                     with_embeddings=with_embeddings,
-                    progress_session_provider=self.session_provider,
                 )
                 self._ingestion_services[with_embeddings] = cached
             return cached

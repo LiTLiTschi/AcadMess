@@ -12,6 +12,7 @@ import fitz
 from PIL import Image
 
 from acadmess.config import Settings, get_settings
+from acadmess.ingestion.models import ProgressCallback
 
 
 class RenderError(RuntimeError):
@@ -43,6 +44,7 @@ def render_pdf_bytes_to_images(
     dpi: int = 160,
     max_width: int = 1600,
     image_format: str = "webp",
+    on_progress: ProgressCallback | None = None,
 ) -> list[bytes]:
     """Render every page of ``pdf_bytes`` into compressed WebP or PNG bytes."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -67,6 +69,8 @@ def render_pdf_bytes_to_images(
             else:
                 img.save(buf, format="PNG", optimize=True)
             rendered.append(buf.getvalue())
+            if on_progress is not None:
+                on_progress("rendering", len(rendered), len(doc))
     finally:
         doc.close()
 
